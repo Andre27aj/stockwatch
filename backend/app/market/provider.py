@@ -32,6 +32,19 @@ class Quote(BaseModel):
     high_52w: float | None = None
     low_52w: float | None = None
     avg_volume: float | None = None
+    # Fondamentaux complémentaires (en % pour les taux de croissance et la marge)
+    sector: str = ""
+    industry: str = ""
+    forward_pe: float | None = None
+    price_to_book: float | None = None
+    revenue_growth: float | None = None
+    earnings_growth: float | None = None
+    profit_margin: float | None = None
+    debt_to_equity: float | None = None
+    beta: float | None = None
+    target_mean: float | None = None
+    analyst_count: float | None = None
+    analyst_rating: str = ""
 
 
 class Tick(BaseModel):

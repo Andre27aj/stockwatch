@@ -2,7 +2,10 @@
 # Installation / mise a jour de StockWatch sur un PC Windows toujours allume.
 #  - Python + dependances via uv, dans ce dossier (aucune install globale)
 #  - tache planifiee "StockWatch" : demarre avec Windows, meme sans session ouverte, relancee en cas de crash
-#  - Tailscale Funnel : adresse HTTPS fixe accessible depuis le telephone
+#  - Tailscale Serve : adresse HTTPS fixe, accessible seulement depuis TES appareils Tailscale
+#    (pour une adresse ouverte a tout Internet via Funnel, cree un fichier acces-public.txt dans ce dossier)
+#  - Ollama (IA locale) demarre avec Windows, meme sans session ouverte
+#  - sauvegardes copiees dans OneDrive si present
 #  - mise en veille desactivee (sur secteur)
 # Relancer ce script apres avoir copie une nouvelle version : les donnees (backend\data) sont conservees.
 
@@ -90,16 +93,29 @@ if ($state -ne 'Running') {
   # Mode « unattended » : Tailscale reste connecte apres un redemarrage, sans ouvrir de session.
   & $ts set --unattended
 }
-Write-Host "Si un lien s'affiche pour activer Funnel/HTTPS, ouvre-le, valide, puis attends la suite."
-& $ts funnel --bg $Port
-if ($LASTEXITCODE -ne 0) { throw "Activation de Funnel impossible. Active HTTPS et Funnel sur https://login.tailscale.com/admin puis relance ce script." }
+$public = Test-Path (Join-Path $Root 'acces-public.txt')
+if ($public) {
+  Write-Host "Mode PUBLIC (acces-public.txt present) : accessible depuis tout Internet, protege par le mot de passe."
+  Write-Host "Si un lien s'affiche pour activer Funnel/HTTPS, ouvre-le, valide, puis attends la suite."
+  & $ts funnel --bg $Port
+  if ($LASTEXITCODE -ne 0) { throw "Activation de Funnel impossible. Active HTTPS et Funnel sur https://login.tailscale.com/admin puis relance ce script." }
+} else {
+  Write-Host "Mode PRIVE : seuls tes appareils connectes a Tailscale (telephone compris) peuvent ouvrir l'app."
+  & $ts funnel --https=443 off 2>$null | Out-Null
+  & $ts serve --bg $Port
+  if ($LASTEXITCODE -ne 0) { throw "Activation de Tailscale Serve impossible. Active HTTPS sur https://login.tailscale.com/admin/dns puis relance ce script." }
+}
 
 $dns = (& $ts status --json | ConvertFrom-Json).Self.DNSName.TrimEnd('.')
 $url = "https://$dns"
 # @(...) : sans lui, un fichier d'une seule ligne donne une chaine, et += collerait le texte au mot de passe.
-$lines = @(Get-Content $EnvFile | Where-Object { $_ -notmatch '^SW_PUBLIC_URL=' -and $_ -notmatch '^SW_CORS_ORIGINS=' })
+$lines = @(Get-Content $EnvFile | Where-Object { $_ -notmatch '^SW_(PUBLIC_URL|CORS_ORIGINS|BACKUP_DIR)=' })
 $lines += "SW_PUBLIC_URL=$url"
 $lines += "SW_CORS_ORIGINS=[`"$url`"]"
+if ($env:OneDrive -and (Test-Path $env:OneDrive)) {
+  # Copie des sauvegardes hors du PC : OneDrive les synchronise dans le cloud.
+  $lines += "SW_BACKUP_DIR=$(Join-Path $env:OneDrive 'StockWatch-sauvegardes')"
+}
 Set-Content -Path $EnvFile -Encoding ascii -Value $lines
 Stop-ScheduledTask -TaskName 'StockWatch' -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
@@ -107,8 +123,39 @@ Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-ScheduledTask -TaskName 'StockWatch'
 
+Step "IA locale (Ollama) au demarrage de Windows"
+$ollama = @("$env:LOCALAPPDATA\Programs\Ollama\ollama.exe", "$env:ProgramFiles\Ollama\ollama.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($ollama) {
+  $models = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE '.ollama\models' }
+  $ollamaCmd = Join-Path $Root 'run-ollama.cmd'
+  # Le serveur Ollama tourne sous le compte SYSTEM : on lui indique ou sont TES modeles.
+  Set-Content -Path $ollamaCmd -Encoding ascii -Value @(
+    '@echo off',
+    "set OLLAMA_MODELS=$models",
+    'set OLLAMA_HOST=127.0.0.1:11434',
+    "`"$ollama`" serve >> `"$Root\logs\ollama.log`" 2>&1"
+  )
+  $oa = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$ollamaCmd`"" -WorkingDirectory $Root
+  Register-ScheduledTask -TaskName 'StockWatch-Ollama' -Action $oa -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $settings -Principal $principal -Force | Out-Null
+  # L'appli Ollama de la barre des taches lancerait un 2e serveur sur le meme port : on la retire du demarrage.
+  Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Ollama.lnk" -ErrorAction SilentlyContinue
+  Get-Process -Name 'ollama app', 'ollama' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep 2
+  Start-ScheduledTask -TaskName 'StockWatch-Ollama'
+  Write-Host "Ollama demarrera avec Windows (modeles : $models)."
+} else {
+  Write-Host "Ollama non installe : etape ignoree."
+}
+
+Step "Nettoyage"
+# Anciens scripts de depannage : certains contiennent le mot de passe en clair.
+foreach ($old in 'fix-stockwatch.ps1', 'stockwatch-check.ps1', 'repair-stockwatch.ps1') {
+  Remove-Item (Join-Path "$HOME\Downloads" $old) -ErrorAction SilentlyContinue
+}
+
 Write-Host "`n============================================================" -ForegroundColor Green
 Write-Host " StockWatch est en ligne : $url" -ForegroundColor Green
+Write-Host (" Acces : " + $(if ($public) { 'PUBLIC (tout Internet)' } else { 'PRIVE (tes appareils Tailscale)' }))
 Write-Host " Mot de passe : voir $EnvFile (ligne SW_PASSWORD)"
 Write-Host " Logs : $Root\logs\server.log"
 Write-Host "============================================================"

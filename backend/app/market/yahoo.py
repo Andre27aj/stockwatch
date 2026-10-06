@@ -68,6 +68,12 @@ def news_keywords(symbol: str, name: str) -> list[str]:
     return list({k.lower(): k for k in reversed(keys)}.values())[::-1]  # sans doublon de casse (GALP/Galp)
 
 
+def _pct(v: Any) -> float | None:
+    """Ratio Yahoo (0,12) → pourcentage (12)."""
+    f = _num(v)
+    return None if f is None else f * 100
+
+
 class _TTLCache:
     def __init__(self) -> None:
         self._data: dict[Any, tuple[float, Any]] = {}
@@ -160,6 +166,18 @@ class YahooProvider(Provider):
                 high_52w=_num(info.get("fiftyTwoWeekHigh")),
                 low_52w=_num(info.get("fiftyTwoWeekLow")),
                 avg_volume=_num(info.get("averageDailyVolume3Month") or info.get("averageVolume")),
+                sector=info.get("sector") or "",
+                industry=info.get("industry") or "",
+                forward_pe=_num(info.get("forwardPE")),
+                price_to_book=_num(info.get("priceToBook")),
+                revenue_growth=_pct(info.get("revenueGrowth")),
+                earnings_growth=_pct(info.get("earningsGrowth")),
+                profit_margin=_pct(info.get("profitMargins")),
+                debt_to_equity=_num(info.get("debtToEquity")),
+                beta=_num(info.get("beta")),
+                target_mean=_num(info.get("targetMeanPrice")),
+                analyst_count=_num(info.get("numberOfAnalystOpinions")),
+                analyst_rating=info.get("recommendationKey") or "",
             )
 
         try:
@@ -182,7 +200,8 @@ class YahooProvider(Provider):
 
         def run() -> History:
             t = yf.Ticker(symbol)
-            df = t.history(period=yf_period, interval=interval, auto_adjust=False, prepost=False)
+            # Analyse (5YD) : cours ajustés des dividendes, pour que les bilans comptent le rendement total.
+            df = t.history(period=yf_period, interval=interval, auto_adjust=(period == "5YD"), prepost=False)
             bars = []
             for ts, row in df.iterrows():
                 c = _num(row.get("Close"))

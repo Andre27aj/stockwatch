@@ -23,14 +23,37 @@ Tests : `cd backend && uv run pytest`.
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `SW_PASSWORD` | vide | Mot de passe unique. **À définir dès que le serveur est exposé.** Vide = pas d'auth. |
+| `SW_PASSWORD` | vide | Mot de passe initial. Une fois changé depuis Réglages › Sécurité, c'est celui de l'app (haché en base) qui compte. Vide et jamais défini = pas d'authentification. |
 | `SW_PROVIDER` | `yahoo` | `yahoo` (temps réel gratuit) ou `demo` |
 | `SW_DATA_DIR` | `data` | SQLite + clés VAPID (générées au 1er lancement) |
 | `SW_PUBLIC_URL` | `http://localhost:5173` | URL du front, pour les liens dans les notifs |
 | `SW_CORS_ORIGINS` | localhost:5173 | Origines autorisées si le front est hébergé ailleurs (JSON : `["https://…"]`) |
 | `SW_VAPID_SUBJECT` | `mailto:…` | Contact VAPID pour le Web Push |
+| `SW_BACKUP_DIR` | vide | Copie supplémentaire des sauvegardes (ex. OneDrive) |
 
-## Déploiement (VM Oracle Cloud Always Free, ou n'importe quel serveur Ubuntu)
+## Déploiement actuel : PC Windows + Tailscale
+
+Tout tourne sur le PC Windows « gmkbox » ; le Mac sert seulement à développer.
+
+- **Accès** : `https://gmkbox.tail9ce58a.ts.net`, en mode **privé** (Tailscale Serve) : seuls les appareils connectés au même compte Tailscale (dont le téléphone) peuvent ouvrir l'app. Pour l'ouvrir à tout Internet (Funnel), crée un fichier `acces-public.txt` à la racine de l'installation, puis relance l'installation.
+- **Démarrage automatique** : tâches planifiées `StockWatch` et `StockWatch-Ollama` (compte SYSTEM, au démarrage de Windows, sans session ouverte).
+- **Données** : `backend\data` (SQLite) ; sauvegarde chaque nuit dans `backend\data\backups` (14 gardées), avec une copie dans OneDrive si présent.
+- **Journaux** : `logs\server.log` (archivé au-delà de 10 Mo), `logs\ollama.log`.
+
+### Mettre à jour
+Sur le Mac :
+```bash
+./deploy/windows/make-bundle.sh
+cp ~/Downloads/StockWatch-windows.zip /tmp/stockwatch-update-$(date +%Y%m%d-%H%M).zip
+tailscale file cp /tmp/stockwatch-update-*.zip gmkbox:
+```
+Ensuite, sur le PC, dans un PowerShell administrateur : `& ~\Downloads\update-stockwatch.ps1`. Le code est remplacé ; les données et le mot de passe sont conservés.
+
+### Surveillance
+- Dans Réglages › Surveillance, l'app envoie une alerte si le flux de prix s'arrête pendant la séance.
+- Pour être prévenu si le PC lui-même tombe : crée un check sur healthchecks.io (période 5 min) et colle son URL de ping dans ce même écran.
+
+## Autre déploiement possible : serveur Linux (Oracle Cloud Always Free…)
 
 ```bash
 ./deploy/deploy.sh <IP> ~/.ssh/stockwatch_oracle

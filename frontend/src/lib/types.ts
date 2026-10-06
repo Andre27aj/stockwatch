@@ -31,6 +31,18 @@ export interface Quote {
   high_52w: number | null
   low_52w: number | null
   avg_volume: number | null
+  sector?: string
+  industry?: string
+  forward_pe?: number | null
+  price_to_book?: number | null
+  revenue_growth?: number | null
+  earnings_growth?: number | null
+  profit_margin?: number | null
+  debt_to_equity?: number | null
+  beta?: number | null
+  target_mean?: number | null
+  analyst_count?: number | null
+  analyst_rating?: string
   change: number | null
   change_pct: number | null
   market: MarketInfo
@@ -137,6 +149,8 @@ export interface Settings {
   discord: { enabled: boolean; webhook_url: string }
   default_channels: Channel[]
   ai: AiSettings
+  monitoring: { heartbeat_url: string; stream_alerts: boolean }
+  recap: { enabled: boolean; time: string }
   onboarded: boolean
 }
 
@@ -246,4 +260,33 @@ export interface AiSettings {
   models: Record<'technical' | 'fundamental' | 'news' | 'contrarian' | 'synthesis', string>
   nightly: boolean
   nightly_time: string
+}
+
+export interface Position {
+  ticker: string
+  name: string
+  quantity: number
+  cost_price: number
+  note: string
+  currency: string
+  price: number | null
+  value?: number
+  pnl?: number
+  pnl_pct?: number | null
+  day_pnl?: number
+  value_eur?: number | null
+  weight?: number | null
+}
+
+export interface Portfolio {
+  positions: Position[]
+  total: { value: number; cost: number; day_pnl: number; pnl: number; pnl_pct: number | null; day_pct: number | null; currency: string; complete: boolean }
+}
+
+export interface SystemStatus {
+  stream: { ok: boolean; stale: string[] }
+  heartbeat: { at: number; ok: boolean; status?: number; error?: string } | null
+  backups: { name: string; size: number; at: number }[]
+  last_backup: number | null
+  extra_backup_dir: string | null
 }

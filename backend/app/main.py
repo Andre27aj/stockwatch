@@ -1,7 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -50,6 +50,8 @@ if dist.is_dir() and (dist / "index.html").exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
+        if path == "api" or path.startswith(("api/", "ws")):
+            raise HTTPException(404, "Introuvable.")
         f = (dist / path).resolve()
         if path and f.is_file() and dist.resolve() in f.parents:
             return FileResponse(f)

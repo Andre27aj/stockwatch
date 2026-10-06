@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, getToken, setToken, setUnauthorizedHandler } from './lib/api'
@@ -12,12 +12,12 @@ import { Toaster } from './components/Toaster'
 import { Skeleton } from './components/ui'
 import { Dashboard } from './pages/Dashboard'
 import { WatchlistPanel } from './pages/Watchlist'
-import { StockView } from './pages/Stock'
-import { AlertsPage } from './pages/Alerts'
-import { NotificationsPage } from './pages/Notifications'
-import { SettingsPage } from './pages/Settings'
+const StockView = lazy(() => import('./pages/Stock').then((m) => ({ default: m.StockView })))
+const AlertsPage = lazy(() => import('./pages/Alerts').then((m) => ({ default: m.AlertsPage })))
+const NotificationsPage = lazy(() => import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })))
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })))
 import { LoginPage } from './pages/Login'
-import { Onboarding } from './pages/Onboarding'
+const Onboarding = lazy(() => import('./pages/Onboarding').then((m) => ({ default: m.Onboarding })))
 
 export function App() {
   const config = useConfig()
@@ -74,12 +74,18 @@ function Shell() {
       navigate('/onboarding', { replace: true })
   }, [settings.data, watchlist.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (location.pathname === '/onboarding') return <Onboarding />
+  if (location.pathname === '/onboarding')
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <Onboarding />
+      </Suspense>
+    )
 
   return (
     <div className="flex min-h-dvh">
       <Sidebar />
       <main className="min-w-0 flex-1 pb-20 lg:pb-0">
+        <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/watchlist" element={<WatchlistLayout />} />
@@ -89,6 +95,7 @@ function Shell() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <TabBar />
       <Toaster />
@@ -122,6 +129,15 @@ function WatchlistLayout() {
           <div className="flex h-full items-center justify-center p-6 text-body text-ink-muted">Ajoute un titre pour voir sa fiche.</div>
         )}
       </div>
+    </div>
+  )
+}
+
+function PageFallback() {
+  return (
+    <div className="mx-auto max-w-5xl space-y-4 p-4 lg:p-6">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-72 w-full rounded-lg" />
     </div>
   )
 }

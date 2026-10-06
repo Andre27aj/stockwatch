@@ -27,6 +27,10 @@ DEFAULTS: dict[str, Any] = {
         "nightly": True,
         "nightly_time": "22:30",
     },
+    # Surveillance : URL de « ping » (healthchecks.io…) appelée toutes les 5 min, et alerte si le flux de prix se coupe.
+    "monitoring": {"heartbeat_url": "", "stream_alerts": True},
+    # Récap de fin de journée envoyé sur les canaux par défaut (lundi-vendredi).
+    "recap": {"enabled": True, "time": "22:15"},
     "onboarded": False,
 }
 

@@ -1,4 +1,6 @@
 import type {
+  Portfolio,
+  SystemStatus,
   AnalysisRecord,
   AnalysisStatus,
   Quant,
@@ -85,7 +87,18 @@ const q = encodeURIComponent
 export const api = {
   config: () => request<AppConfig>('GET', '/config'),
   login: (password: string) => request<{ token: string }>('POST', '/auth/login', { password }),
-  me: () => request<{ ok: boolean }>('GET', '/auth/me'),
+  me: () => request<{ ok: boolean; password_source: 'app' | 'env' | 'none' }>('GET', '/auth/me'),
+  changePassword: (current: string, next: string) => request<{ token: string }>('POST', '/auth/password', { current, new: next }),
+  revokeAll: () => request<{ token: string }>('POST', '/auth/revoke-all'),
+
+  portfolio: () => request<Portfolio>('GET', '/portfolio'),
+  setPosition: (symbol: string, p: { quantity: number; cost_price: number; note?: string }) => request<Portfolio>('PUT', `/portfolio/${q(symbol)}`, p),
+  deletePosition: (symbol: string) => request<Portfolio>('DELETE', `/portfolio/${q(symbol)}`),
+
+  system: () => request<SystemStatus>('GET', '/system'),
+  testHeartbeat: () => request<{ ok: boolean }>('POST', '/system/heartbeat'),
+  backupNow: () => request<{ name: string }>('POST', '/system/backup'),
+  testRecap: () => request<{ title: string; body: string }>('POST', '/recap/test'),
 
   search: (query: string) => request<SearchResult[]>('GET', `/search?q=${q(query)}`),
   quote: (symbol: string) => request<Quote>('GET', `/quote?symbol=${q(symbol)}`),
@@ -130,6 +143,19 @@ export const api = {
 
   exportData: () => request<unknown>('GET', '/export'),
   importData: (data: unknown) => request<{ watchlist: number; alerts: number }>('POST', '/import', data),
+}
+
+/** Télécharge un fichier protégé (en-tête d'authentification) puis le propose à l'enregistrement. */
+export async function downloadFile(path: string, filename: string) {
+  const token = getToken()
+  const res = await fetch(`${API_URL}/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) throw new ApiError(res.status, `Téléchargement impossible (${res.status}).`)
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 export function wsUrl(): string {

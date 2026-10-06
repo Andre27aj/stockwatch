@@ -161,6 +161,34 @@ class MarketService:
                     # Prix obtenu par requête : on le fait passer par le même circuit qu'un tick.
                     await self._on_tick(Tick(symbol=s, price=q.price, ts=q.ts or now, day_volume=q.volume, streamed=False))
 
+    # --- santé du flux ----------------------------------------------------------------------------------
+    def stream_health(self, silent_after_s: float = 900) -> dict:
+        """Places ouvertes dont aucun titre suivi n'a reçu de prix temps réel depuis `silent_after_s`."""
+        now = time.time()
+        by_ex: dict[str, list[str]] = {}
+        for s in self._base:
+            q = self.quotes.get(s)
+            if q:
+                by_ex.setdefault(q.exchange, []).append(s)
+        stale = []
+        for code, syms in by_ex.items():
+            ex = EXCHANGES.get(code)
+            if not ex or market_status(ex)["status"] != "open":
+                continue
+            last = max((self._last_stream.get(s, 0) for s in syms), default=0)
+            # Juste après l'ouverture, on laisse le temps aux premiers échanges d'arriver.
+            if now - last > silent_after_s and self._open_for(ex) > silent_after_s:
+                stale.append(ex.name)
+        return {"ok": not stale, "stale": sorted(stale)}
+
+    @staticmethod
+    def _open_for(ex) -> float:
+        from datetime import datetime
+
+        now = datetime.now(ex.zone)
+        opened = now.replace(hour=ex.open.hour, minute=ex.open.minute, second=0, microsecond=0)
+        return (now - opened).total_seconds()
+
     # --- présentation ---------------------------------------------------------
     def freshness(self, q: Quote, status: str) -> str:
         if status != "open":

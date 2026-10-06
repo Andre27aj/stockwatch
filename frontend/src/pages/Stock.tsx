@@ -10,10 +10,12 @@ import type { Alert, Period } from '../lib/types'
 import { useAlertEditor } from '../components/AlertEditor'
 import { AlertRow } from '../components/AlertRow'
 import { AnalysisPanel } from '../components/AnalysisPanel'
+import { PositionCard } from '../components/Portfolio'
 import { PriceChart, type ChartType } from '../components/PriceChart'
 import { Button, Card, ChangeBadge, DataBadge, EmptyState, ICON, MarketStatus, PeriodSelector, Price, SectionTitle, Segmented, Skeleton, TickerLogo } from '../components/ui'
 
 const DAY = 86400
+const RATING: Record<string, string> = { strong_buy: 'achat fort', buy: 'achat', hold: 'conserver', underperform: 'sous-performance', sell: 'vente' }
 
 function periodForAge(ageS: number): Period {
   if (ageS < DAY * 0.6) return '1D'
@@ -90,6 +92,14 @@ export function StockView({ symbol }: { symbol: string }) {
         ['Capitalisation', f.compact(quote.market_cap, quote.currency)],
         ['PER', quote.pe != null ? f.num(quote.pe, 1) : '—'],
         ['Rendement', quote.dividend_yield != null ? `${f.num(quote.dividend_yield, 2)} %` : '—'],
+        ['PER attendu', quote.forward_pe != null ? f.num(quote.forward_pe, 1) : '—'],
+        ['Cours / val. comptable', quote.price_to_book != null ? f.num(quote.price_to_book, 1) : '—'],
+        ['Croissance du CA', quote.revenue_growth != null ? f.signedPct(quote.revenue_growth, 1) : '—'],
+        ['Croissance bénéfices', quote.earnings_growth != null ? f.signedPct(quote.earnings_growth, 1) : '—'],
+        ['Marge nette', quote.profit_margin != null ? `${f.num(quote.profit_margin, 1)}\u00a0%` : '—'],
+        ['Dette / fonds propres', quote.debt_to_equity != null ? `${f.num(quote.debt_to_equity, 0)}\u00a0%` : '—'],
+        ['Bêta', quote.beta != null ? f.num(quote.beta, 2) : '—'],
+        ['Objectif analystes', quote.target_mean != null ? f.price(quote.target_mean, quote.currency) : '—'],
       ]
     : []
 
@@ -191,6 +201,13 @@ export function StockView({ symbol }: { symbol: string }) {
         {/* Stats */}
         <Card className="p-4">
           <SectionTitle>Chiffres clés</SectionTitle>
+          {quote?.sector && (
+            <p className="-mt-2 mb-3 text-label font-normal text-ink-faint">
+              {quote.sector}
+              {quote.industry ? ` · ${quote.industry}` : ''}
+              {quote.analyst_rating && quote.analyst_count ? ` · consensus de ${f.num(quote.analyst_count, 0)} analystes : ${RATING[quote.analyst_rating] ?? quote.analyst_rating}` : ''}
+            </p>
+          )}
           <dl className="grid grid-cols-2 gap-x-6 gap-y-2.5">
             {quote
               ? stats.map(([k, v]) => (
@@ -199,9 +216,11 @@ export function StockView({ symbol }: { symbol: string }) {
                     <dd className="num-sm text-ink">{v}</dd>
                   </div>
                 ))
-              : Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-5" />)}
+              : Array.from({ length: 18 }, (_, i) => <Skeleton key={i} className="h-5" />)}
           </dl>
         </Card>
+
+        <PositionCard symbol={symbol} quote={quote} />
 
         {/* Alertes du titre */}
         <Card>

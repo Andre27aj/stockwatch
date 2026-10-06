@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-import secrets
 import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..alerts import messages
 from ..alerts.service import event_out
+from .. import portfolio
 from ..core import Core
 from ..db import USER_ID, dumps
 from ..market.hours import EXCHANGES, market_status
@@ -49,17 +50,52 @@ def config(c: Core = Depends(core)) -> dict:
             "provider": c.market.provider.name, "channels": list(CHANNELS)}
 
 
+def client_id(request: Request) -> str:
+    # Derrière Tailscale, l'adresse réelle arrive dans X-Forwarded-For (uvicorn --proxy-headers).
+    return request.client.host if request.client else "?"
+
+
 @router.post("/auth/login")
-async def login(body: LoginIn, c: Core = Depends(core)) -> dict:
-    if c.auth_required and not secrets.compare_digest(body.password.encode(), c.settings.password.encode()):
+async def login(body: LoginIn, request: Request, c: Core = Depends(core)) -> dict:
+    who = client_id(request)
+    wait = c.auth.blocked_for(who)
+    if wait:
+        raise HTTPException(429, f"Trop d'essais. Réessaie dans {wait // 60 + 1} min.")
+    if not c.auth.check_password(body.password):
+        c.auth.record_failure(who)
         await asyncio.sleep(1)  # freine les essais en rafale
         raise HTTPException(401, "Mot de passe incorrect.")
-    return {"token": c.issue_token()}
+    c.auth.clear_failures(who)
+    return {"token": c.auth.issue_token()}
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str
+
+
+@authed.post("/auth/password")
+async def change_password(body: PasswordIn, request: Request, c: Core = Depends(core)) -> dict:
+    if not c.auth.check_password(body.current):
+        c.auth.record_failure(client_id(request))
+        raise HTTPException(400, "Mot de passe actuel incorrect.")
+    try:
+        c.auth.set_password(body.new)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    # Toutes les sessions sont révoquées : on renvoie un nouveau jeton pour l'appareil courant.
+    return {"token": c.auth.issue_token()}
+
+
+@authed.post("/auth/revoke-all")
+def revoke_all(c: Core = Depends(core)) -> dict:
+    c.auth.revoke_all()
+    return {"token": c.auth.issue_token()}
 
 
 @authed.get("/auth/me")
-def me() -> dict:
-    return {"ok": True, "user_id": USER_ID}
+def me(c: Core = Depends(core)) -> dict:
+    return {"ok": True, "user_id": USER_ID, "password_source": c.auth.source}
 
 
 # --- Marché ----------------------------------------------------------------------------
@@ -423,6 +459,39 @@ def push_unsubscribe(sub: PushSub, c: Core = Depends(core)) -> dict:
     return {"ok": True}
 
 
+# --- Portefeuille -------------------------------------------------------------------------------
+@authed.get("/portfolio")
+async def get_portfolio(c: Core = Depends(core)) -> dict:
+    return portfolio.summary(c.db, c.market.quotes)
+
+
+class PositionIn(BaseModel):
+    quantity: float = Field(gt=0)
+    cost_price: float = Field(gt=0)
+    note: str = Field("", max_length=300)
+
+
+@authed.put("/portfolio/{symbol}")
+async def set_position(symbol: str, body: PositionIn, c: Core = Depends(core)) -> dict:
+    sym = symbol.upper()
+    await _snapshot_or_404(c, sym)
+    c.db.execute(
+        """INSERT INTO positions (ticker, user_id, quantity, cost_price, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(ticker) DO UPDATE SET quantity = excluded.quantity, cost_price = excluded.cost_price,
+           note = excluded.note, updated_at = excluded.updated_at""",
+        (sym, USER_ID, body.quantity, body.cost_price, body.note, time.time()),
+    )
+    await c.sync_symbols()
+    return portfolio.summary(c.db, c.market.quotes)
+
+
+@authed.delete("/portfolio/{symbol}")
+async def delete_position(symbol: str, c: Core = Depends(core)) -> dict:
+    c.db.execute("DELETE FROM positions WHERE ticker = ? AND user_id = ?", (symbol.upper(), USER_ID))
+    await c.sync_symbols()
+    return portfolio.summary(c.db, c.market.quotes)
+
+
 # --- Analyse -----------------------------------------------------------------------------------
 @authed.get("/analysis")
 async def analysis(symbol: str, c: Core = Depends(core)) -> dict:
@@ -457,6 +526,52 @@ async def ai_models(url: str | None = None, c: Core = Depends(core)) -> dict:
         return {"ok": False, "models": [], "error": str(e)}
 
 
+# --- Surveillance, sauvegardes, récap ----------------------------------------------------------------
+@authed.get("/system")
+def system_status(c: Core = Depends(core)) -> dict:
+    last = c.db.kv_get("last_backup")
+    return {
+        "stream": c.market.stream_health(),
+        "heartbeat": c.jobs.last_heartbeat,
+        "backups": c.jobs.backups()[:5],
+        "last_backup": float(last) if last else None,
+        "extra_backup_dir": str(c.settings.backup_dir) if c.settings.backup_dir else None,
+    }
+
+
+@authed.post("/system/heartbeat")
+async def test_heartbeat(c: Core = Depends(core)) -> dict:
+    r = await c.jobs.heartbeat(force=True)
+    if r is None:
+        raise HTTPException(400, "Aucune URL de surveillance configurée.")
+    if not r["ok"]:
+        raise HTTPException(502, f"Le service de surveillance n'a pas répondu correctement ({r.get('status') or r.get('error')}).")
+    return r
+
+
+@authed.post("/system/backup")
+async def backup_now(c: Core = Depends(core)) -> dict:
+    p = await asyncio.to_thread(c.jobs.backup_now)
+    return {"name": p.name}
+
+
+@authed.get("/system/backup/{name}")
+def download_backup(name: str, c: Core = Depends(core)) -> FileResponse:
+    p = c.jobs.backup_dir / name
+    if not name.startswith("stockwatch-") or not name.endswith(".db") or not p.is_file():
+        raise HTTPException(404, "Sauvegarde introuvable.")
+    return FileResponse(p, filename=name, media_type="application/octet-stream")
+
+
+@authed.post("/recap/test")
+async def test_recap(c: Core = Depends(core)) -> dict:
+    built = c.jobs.build_recap()
+    if not built:
+        raise HTTPException(400, "Pas encore de cotations pour la watchlist.")
+    await c.jobs.daily_recap(force=True)
+    return {"title": built[0], "body": built[1]}
+
+
 # --- Export / import -----------------------------------------------------------------------
 ALERT_FIELDS = ("ticker", "type", "params", "channels", "frequency", "cooldown_min", "active_hours", "note", "enabled")
 
@@ -469,6 +584,7 @@ def export(c: Core = Depends(core)) -> dict:
         "exported_at": time.time(),
         "watchlist": c.watchlist_tickers(),
         "alerts": [{k: (bool(a[k]) if k == "enabled" else a[k]) for k in ALERT_FIELDS} for a in alerts],
+        "positions": [{k: p[k] for k in ("ticker", "quantity", "cost_price", "note")} for p in portfolio.positions(c.db)],
     }
 
 
@@ -476,6 +592,7 @@ class ImportIn(BaseModel):
     version: int = 1
     watchlist: list[str] = []
     alerts: list[AlertIn] = []
+    positions: list[dict[str, Any]] = []
     replace: bool = False
 
 
@@ -485,6 +602,7 @@ async def import_data(body: ImportIn, c: Core = Depends(core)) -> dict:
     if body.replace:
         c.db.execute("DELETE FROM watchlist_items WHERE watchlist_id = ?", (wid,))
         c.db.execute("DELETE FROM alerts WHERE user_id = ?", (USER_ID,))
+        c.db.execute("DELETE FROM positions WHERE user_id = ?", (USER_ID,))
     pos = c.db.one("SELECT COALESCE(MAX(position), -1) + 1 AS p FROM watchlist_items WHERE watchlist_id = ?", (wid,))["p"]
     for i, s in enumerate(body.watchlist):
         c.db.execute("INSERT OR IGNORE INTO watchlist_items (watchlist_id, ticker, position) VALUES (?, ?, ?)",
@@ -496,8 +614,17 @@ async def import_data(body: ImportIn, c: Core = Depends(core)) -> dict:
             (USER_ID, a.ticker, a.type, dumps(a.params), dumps(a.channels), a.frequency, a.cooldown_min,
              a.active_hours, a.note, int(a.enabled), time.time()),
         )
+    for p in body.positions:
+        try:
+            pos = PositionIn(**p)
+        except Exception:
+            continue
+        c.db.execute(
+            "INSERT OR REPLACE INTO positions (ticker, user_id, quantity, cost_price, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(p.get("ticker", "")).upper(), USER_ID, pos.quantity, pos.cost_price, pos.note, time.time()),
+        )
     await c.sync_symbols()
-    return {"watchlist": len(body.watchlist), "alerts": len(body.alerts)}
+    return {"watchlist": len(body.watchlist), "alerts": len(body.alerts), "positions": len(body.positions)}
 
 
 router.include_router(authed)

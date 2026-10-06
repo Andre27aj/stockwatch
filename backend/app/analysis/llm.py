@@ -170,17 +170,30 @@ Volume du dernier jour : {_volume_note(ind['volume_ratio'])}
 {signal_text(sig, c)}"""
 
 
+RATINGS = {"strong_buy": "achat fort", "buy": "achat", "hold": "conserver", "underperform": "sous-performance",
+           "sell": "vente", "none": "aucun"}
+
+
 def fundamental_data(q: dict, ind: dict) -> str:
     c = q.get("currency", "")
+    price, target = q.get("price"), q.get("target_mean")
+    upside = f" [{_p((target / price - 1) * 100)} par rapport au cours]" if price and target else ""
+    rating = RATINGS.get(q.get("analyst_rating") or "", q.get("analyst_rating") or "n.d.")
     return f"""Titre : {q.get('name')} ({q.get('symbol')}) · place : {q.get('exchange_name')} · devise : {c}
-Cours : {_n(q.get('price'))} {c}
+Secteur : {q.get('sector') or 'n.d.'} · activité : {q.get('industry') or 'n.d.'}
+Cours : {_n(price)} {c}
 Capitalisation : {fmt.num(q['market_cap'] / 1e9, 1) + ' milliards ' + c if q.get('market_cap') else 'n.d.'}
-PER (sur 12 mois glissants) : {_n(q.get('pe'), 1)}
+PER sur 12 mois glissants : {_n(q.get('pe'), 1)} · PER sur les bénéfices attendus : {_n(q.get('forward_pe'), 1)}
+Cours / valeur comptable : {_n(q.get('price_to_book'), 1)}
+Croissance du chiffre d'affaires (sur un an) : {_p(q.get('revenue_growth'))} · croissance des bénéfices : {_p(q.get('earnings_growth'))}
+Marge nette : {_n(q.get('profit_margin'), 1, ' %')}
+Dette / capitaux propres : {_n(q.get('debt_to_equity'), 0, ' %')}
 Rendement du dividende : {_n(q.get('dividend_yield'), 2, ' %')}
-Plus haut / plus bas 52 sem. : {_n(q.get('high_52w'))} / {_n(q.get('low_52w'))}
+Bêta (sensibilité au marché, 1 = comme le marché) : {_n(q.get('beta'), 2)}
+Consensus des analystes ({_n(q.get('analyst_count'), 0)} avis) : {rating} · objectif moyen {_n(target)} {c}{upside}
 Performance 1 an : {_p(ind.get('perf_1y'))}
-Repères de lecture du PER : [moins de 15 = valorisation plutôt basse, 15 à 25 = moyenne, plus de 25 = élevée ; à nuancer selon le secteur et la croissance, non fournis ici]
-Non disponibles : chiffre d'affaires, marges, dette, croissance des bénéfices, comparaison sectorielle."""
+Repères : [PER moins de 15 = plutôt bas, 15 à 25 = moyen, plus de 25 = élevé, à nuancer selon la croissance ; dette/capitaux propres au-dessus de 150 % = endettement élevé ; bêta au-dessus de 1,3 = plus volatil que le marché]
+Le consensus et l'objectif sont l'avis d'analystes externes, à citer comme tel, pas à reprendre à ton compte."""
 
 
 def news_data(name: str, symbol: str, news: list[dict]) -> str:

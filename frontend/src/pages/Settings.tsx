@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, LogOut, RefreshCw, Send, Upload } from 'lucide-react'
-import { api, setToken } from '../lib/api'
+import { Download, HardDriveDownload, KeyRound, LogOut, RefreshCw, Send, ShieldOff, Upload } from 'lucide-react'
+import { api, downloadFile, setToken } from '../lib/api'
+import * as f from '../lib/format'
 import { useConfig, useSettings } from '../lib/hooks'
 import { applyTheme } from '../lib/theme'
 import type { Channel, Settings } from '../lib/types'
@@ -111,6 +112,22 @@ export function SettingsPage() {
             </div>
           )}
         </Row>
+      </Section>
+
+      <Section title="Récap de clôture" description="Un résumé de ta watchlist et de ton portefeuille en fin de journée, sur tes canaux par défaut.">
+        <RecapRows s={s} set={set} />
+      </Section>
+
+      <Section title="Surveillance" description="Être prévenu si StockWatch tombe ou si les prix n'arrivent plus.">
+        <MonitoringRows s={s} set={set} />
+      </Section>
+
+      <Section title="Sauvegardes">
+        <BackupRows />
+      </Section>
+
+      <Section title="Sécurité">
+        <SecurityRows />
       </Section>
 
       <Section title="IA locale (Ollama)" description="Analyses rédigées par une IA qui tourne sur la machine du serveur : rien ne sort de chez toi.">
@@ -375,6 +392,199 @@ function AiSettingsRows({ s, set }: { s: Settings; set: (p: Patch) => void }) {
           </Row>
         </>
       )}
+    </>
+  )
+}
+
+function RecapRows({ s, set }: { s: Settings; set: (p: Patch) => void }) {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const test = useMutation({
+    mutationFn: api.testRecap,
+    onSuccess: (r) => setMsg({ ok: true, text: `Envoyé : « ${r.title} »` }),
+    onError: (e: Error) => setMsg({ ok: false, text: e.message }),
+  })
+  return (
+    <Row
+      title="Récap du soir"
+      description="Du lundi au vendredi : variations du jour, alertes déclenchées, valeur du portefeuille."
+      action={<Switch label="Récap du soir" checked={s.recap.enabled} onChange={(v) => set({ recap: { enabled: v } })} />}
+    >
+      {s.recap.enabled && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="time" value={s.recap.time} onChange={(e) => set({ recap: { time: e.target.value } })} className={cx(inputClass, 'w-28 num-sm')} />
+          <Button icon={Send} loading={test.isPending} onClick={() => (setMsg(null), test.mutate())}>
+            Envoyer maintenant
+          </Button>
+          {msg && <span className={cx('text-label', msg.ok ? 'text-up' : 'text-down')}>{msg.text}</span>}
+        </div>
+      )}
+    </Row>
+  )
+}
+
+function MonitoringRows({ s, set }: { s: Settings; set: (p: Patch) => void }) {
+  const sys = useQuery({ queryKey: ['system'], queryFn: api.system, refetchInterval: 30_000 })
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const test = useMutation({
+    mutationFn: api.testHeartbeat,
+    onSuccess: () => {
+      setMsg({ ok: true, text: 'Signal reçu par le service.' })
+      sys.refetch()
+    },
+    onError: (e: Error) => setMsg({ ok: false, text: e.message }),
+  })
+  const stream = sys.data?.stream
+  return (
+    <>
+      <Row title="État du flux de prix">
+        {stream ? (
+          stream.ok ? (
+            <p className="text-label text-up">Les prix arrivent normalement sur les places ouvertes.</p>
+          ) : (
+            <p className="text-label text-down">Aucun prix depuis 15 min : {stream.stale.join(', ')}.</p>
+          )
+        ) : (
+          <Skeleton className="h-4 w-48" />
+        )}
+      </Row>
+      <Row
+        title="Alerte si le flux s'arrête"
+        description="Notification sur tes canaux par défaut si une place ouverte ne reçoit plus de prix pendant 15 min, puis quand ça repart."
+        action={<Switch label="Alerte flux" checked={s.monitoring.stream_alerts} onChange={(v) => set({ monitoring: { stream_alerts: v } })} />}
+      />
+      <Row
+        title="Surveillance externe"
+        description={
+          <>
+            Si le PC s'éteint ou plante, il ne peut plus te prévenir lui-même. Crée un « check » gratuit sur{' '}
+            <a href="https://healthchecks.io" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              healthchecks.io
+            </a>{' '}
+            (période 5 min, délai de grâce 10 min), relie-le à ntfy, Discord ou ton e-mail, et colle son URL de ping ici. StockWatch l'appelle toutes les 5 minutes ; sans nouvelles, le service
+            te prévient.
+          </>
+        }
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex-1">
+            <TextSetting value={s.monitoring.heartbeat_url} placeholder="https://hc-ping.com/…" onSave={(v) => set({ monitoring: { heartbeat_url: v } })} />
+          </div>
+          <Button icon={Send} loading={test.isPending} disabled={!s.monitoring.heartbeat_url} onClick={() => (setMsg(null), test.mutate())}>
+            Tester
+          </Button>
+        </div>
+        {msg && <p className={cx('text-label', msg.ok ? 'text-up' : 'text-down')}>{msg.text}</p>}
+        {sys.data?.heartbeat && (
+          <p className="text-label font-normal text-ink-faint">
+            Dernier signal {f.relative(sys.data.heartbeat.at)} : {sys.data.heartbeat.ok ? 'reçu' : 'échec'}.
+          </p>
+        )}
+      </Row>
+    </>
+  )
+}
+
+function BackupRows() {
+  const sys = useQuery({ queryKey: ['system'], queryFn: api.system })
+  const now = useMutation({ mutationFn: api.backupNow, onSuccess: () => sys.refetch() })
+  const d = sys.data
+  return (
+    <Row
+      title="Sauvegarde automatique"
+      description={
+        <>
+          Chaque nuit, copie complète de la base (watchlist, alertes, historique, portefeuille, réglages). Les 14 dernières sont gardées
+          {d?.extra_backup_dir ? <>, avec une copie dans {d.extra_backup_dir}</> : ' sur ce PC (pense à en télécharger une de temps en temps)'}.
+        </>
+      }
+      action={
+        <Button icon={HardDriveDownload} loading={now.isPending} onClick={() => now.mutate()}>
+          Sauvegarder
+        </Button>
+      }
+    >
+      {d?.backups.length ? (
+        <ul className="divide-y divide-line rounded-md border border-line">
+          {d.backups.map((b) => (
+            <li key={b.name} className="flex items-center justify-between gap-2 px-3 py-2">
+              <span className="num-xs text-ink-muted">
+                {f.dateTime(b.at)} · {f.num(b.size / 1024, 0)}&nbsp;Ko
+              </span>
+              <Button size="sm" variant="ghost" icon={Download} onClick={() => downloadFile(`/system/backup/${b.name}`, b.name)}>
+                Télécharger
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-label font-normal text-ink-faint">Aucune sauvegarde pour l'instant.</p>
+      )}
+    </Row>
+  )
+}
+
+function SecurityRows() {
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const change = useMutation({
+    mutationFn: () => api.changePassword(current, next),
+    onSuccess: (r) => {
+      setToken(r.token)
+      setCurrent('')
+      setNext('')
+      setMsg({ ok: true, text: 'Mot de passe changé. Les autres appareils devront se reconnecter.' })
+      me.refetch()
+    },
+    onError: (e: Error) => setMsg({ ok: false, text: e.message }),
+  })
+  const revoke = useMutation({
+    mutationFn: api.revokeAll,
+    onSuccess: (r) => {
+      setToken(r.token)
+      setMsg({ ok: true, text: 'Tous les autres appareils sont déconnectés.' })
+    },
+  })
+  return (
+    <>
+      <Row
+        title="Changer le mot de passe"
+        description={
+          me.data?.password_source === 'env'
+            ? "Le mot de passe actuel vient du fichier .env du serveur. En le changeant ici, il est stocké (haché) dans la base et l'ancien ne marche plus."
+            : '10 caractères minimum. Tous les autres appareils sont déconnectés.'
+        }
+      >
+        <form
+          className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setMsg(null)
+            change.mutate()
+          }}
+        >
+          <Field label="Mot de passe actuel">
+            <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Nouveau mot de passe">
+            <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={inputClass} />
+          </Field>
+          <Button type="submit" icon={KeyRound} loading={change.isPending} disabled={!current || next.length < 10}>
+            Changer
+          </Button>
+        </form>
+      </Row>
+      <Row
+        title="Déconnecter les autres appareils"
+        description="Utile si un appareil est perdu ou si le mot de passe a circulé."
+        action={
+          <Button variant="danger" icon={ShieldOff} loading={revoke.isPending} onClick={() => revoke.mutate()}>
+            Déconnecter
+          </Button>
+        }
+      />
+      {msg && <p className={cx('px-4 pb-4 text-label', msg.ok ? 'text-up' : 'text-down')}>{msg.text}</p>}
     </>
   )
 }

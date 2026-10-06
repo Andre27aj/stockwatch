@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     vapid_subject: str = "mailto:stockwatch@example.com"
     # Dossier du front compilé à servir (optionnel, si le front n'est pas sur Cloudflare Pages).
     frontend_dist: Path = Path("../frontend/dist")
+    # Copie supplémentaire des sauvegardes (ex. dossier OneDrive), en plus de data/backups.
+    backup_dir: Path | None = None
 
 
 @lru_cache

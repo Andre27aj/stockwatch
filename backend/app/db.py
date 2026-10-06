@@ -71,6 +71,14 @@ CREATE TABLE IF NOT EXISTS analyses (
     error TEXT
 );
 CREATE INDEX IF NOT EXISTS analyses_ticker ON analyses(ticker, created_at);
+CREATE TABLE IF NOT EXISTS positions (
+    ticker TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    quantity REAL NOT NULL,
+    cost_price REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
