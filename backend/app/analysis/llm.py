@@ -55,7 +55,8 @@ class Ollama:
 RULES = """Règles impératives :
 - Utilise UNIQUEMENT les données fournies. N'invente aucun chiffre, aucune date, aucun fait.
 - Si une donnée manque, dis-le au lieu de supposer.
-- Aucune recommandation d'achat, de vente ou de conservation, aucun objectif de cours : tu informes, tu ne conseilles pas.
+- Ne formule pas ta propre recommandation d'achat ou de vente ni d'objectif de cours. Si un signal calculé est fourni, tu peux le citer tel quel, avec son bilan.
+- Les interprétations entre crochets [ ] sont déjà correctes : reprends-les, ne les recalcule pas.
 - Exprime l'incertitude. Le passé ne prédit pas l'avenir.
 - Réponds en français, en 4 à 6 puces courtes, 120 mots maximum, sans titre ni introduction."""
 
@@ -86,10 +87,11 @@ ROLES: dict[str, dict[str, str]] = {
     "synthesis": {
         "label": "Synthèse",
         "system": "Tu rédiges la synthèse finale d'une équipe d'analyse boursière, pour un particulier. "
-                  "Structure exactement en 4 parties avec ces titres en gras : **Consensus**, **Divergences**, "
-                  "**Risques**, **Scénarios théoriques à 1 mois**. Pour les scénarios, reprends uniquement les "
-                  "fourchettes du cône de probabilité fourni (bas, central, haut) et rappelle le taux de "
-                  "réussite réel des modèles. 200 mots maximum.\n" + RULES.replace("en 4 à 6 puces courtes, 120 mots maximum, sans titre ni introduction", "de façon concise"),
+                  "Structure exactement en 5 parties avec ces titres en gras : **Consensus**, **Divergences**, "
+                  "**Risques**, **Scénarios théoriques à 1 mois**, **Signal**. Pour les scénarios, reprends uniquement "
+                  "les fourchettes du cône de probabilité fourni (bas, central, haut). Pour le signal, reprends le "
+                  "signal calculé (achat, neutre ou vente), ce qui le motive, et compare honnêtement son bilan à "
+                  "celui de garder l'action. 230 mots maximum.\n" + RULES.replace("en 4 à 6 puces courtes, 120 mots maximum, sans titre ni introduction", "de façon concise"),
     },
 }
 ANALYST_ORDER = ("technical", "fundamental", "news", "contrarian", "synthesis")
@@ -103,21 +105,71 @@ def _p(v: float | None) -> str:
     return "n.d." if v is None else fmt.signed_pct(v)
 
 
-def technical_data(name: str, symbol: str, currency: str, ind: dict) -> str:
+def _rsi_note(v: float | None) -> str:
+    if v is None:
+        return "n.d."
+    if v >= 70:
+        return f"{fmt.num(v, 0)} [zone de surachat : au-dessus du seuil de 70]"
+    if v <= 30:
+        return f"{fmt.num(v, 0)} [zone de survente : en dessous du seuil de 30]"
+    side = "plutôt haut" if v >= 60 else "plutôt bas" if v <= 40 else "milieu de zone"
+    return f"{fmt.num(v, 0)} [zone neutre, entre 30 et 70, {side} ; PAS suracheté ni survendu]"
+
+
+def _gap_note(v: float | None, label: str) -> str:
+    if v is None:
+        return "n.d."
+    pos = "au-dessus" if v > 0 else "en dessous"
+    return f"{_p(v)} [le cours est {fmt.num(abs(v), 1)} % {pos} de sa {label}]"
+
+
+def _vol_note(v: float | None) -> str:
+    if v is None:
+        return "n.d."
+    lvl = "faible" if v < 20 else "modérée" if v < 35 else "élevée" if v < 60 else "très élevée"
+    return f"{fmt.num(v, 1)} % [{lvl} pour une action]"
+
+
+def _volume_note(v: float | None) -> str:
+    if v is None:
+        return "n.d."
+    lvl = "inhabituellement fort" if v >= 2 else "au-dessus de la normale" if v >= 1.3 else "inférieur à la normale" if v < 0.7 else "normal"
+    return f"{fmt.num(v, 2)}× la moyenne [{lvl}]"
+
+
+def signal_text(sig: dict | None, currency: str = "") -> str:
+    if not sig:
+        return "Signal calculé : indisponible (historique trop court)."
+    b = sig["backtest"]
+    comps = " ; ".join(f"{c['label']} {fmt.num(c['value'], 2)}" for c in sig["components"])
+    return (
+        f"Signal calculé par des règles fixes (tendance, élan 3 mois, RSI) : {sig['label'].upper()} ({sig['strength']}), "
+        f"score {fmt.num(sig['score'], 2)} sur une échelle de −1 à +1 (achat au-dessus de +{fmt.num(sig['threshold'], 2)}, vente en dessous de −{fmt.num(sig['threshold'], 2)}).\n"
+        f"Détail des composantes (−1 défavorable, +1 favorable) : {comps}.\n"
+        f"Bilan sur {fmt.num(b['years'], 1)} ans en suivant ce signal (investi seulement quand il dit achat, frais compris) : "
+        f"{_p(b['strategy_return'])}, contre {_p(b['buyhold_return'])} en gardant simplement l'action. "
+        f"Pire baisse : {_p(b['strategy_max_drawdown'])} contre {_p(b['buyhold_max_drawdown'])}. "
+        f"Quand il disait achat, le cours a monté dans le mois suivant {_n(b['buy_hit_rate'], 0, ' %')} du temps."
+    )
+
+
+def technical_data(name: str, symbol: str, currency: str, ind: dict, sig: dict | None = None) -> str:
     if not ind.get("enough_data"):
         return f"{name} ({symbol}) : historique insuffisant pour l'analyse technique."
     c = currency
     return f"""Titre : {name} ({symbol})
 Cours : {fmt.price(ind['price'], c)}
-Tendance (cours vs moyennes 50 et 200 jours) : {ind['trend']}
-Moyenne mobile 20 j : {_n(ind['sma20'])} · 50 j : {_n(ind['sma50'])} ({_p(ind['dist_sma50'])} d'écart) · 200 j : {_n(ind['sma200'])} ({_p(ind['dist_sma200'])} d'écart)
-RSI 14 : {_n(ind['rsi14'], 1)} (au-dessus de 70 = suracheté, en dessous de 30 = survendu)
-Volatilité annualisée : 20 j {_n(ind['vol20'], 1, ' %')} · 1 an {_n(ind['vol1y'], 1, ' %')}
+Tendance : {ind['trend']} [déduite de la position du cours par rapport à ses moyennes 50 et 200 jours, et de la MM50 par rapport à la MM200]
+Écart à la moyenne 50 jours : {_gap_note(ind['dist_sma50'], 'moyenne 50 jours')}
+Écart à la moyenne 200 jours : {_gap_note(ind['dist_sma200'], 'moyenne 200 jours')}
+RSI 14 : {_rsi_note(ind['rsi14'])}
+Volatilité annualisée 1 an : {_vol_note(ind['vol1y'])} · sur 20 jours : {_vol_note(ind['vol20'])}
 Performance : 1 sem. {_p(ind['perf_1w'])} · 1 mois {_p(ind['perf_1m'])} · 3 mois {_p(ind['perf_3m'])} · depuis janvier {_p(ind['perf_ytd'])} · 1 an {_p(ind['perf_1y'])}
-Plus haut / plus bas 52 sem. : {_n(ind['high_52w'])} / {_n(ind['low_52w'])} (cours à {_p(ind['from_high_52w'])} du plus haut)
-Plus bas / plus haut 3 mois : {_n(ind['low_3m'])} / {_n(ind['high_3m'])}
-Pire baisse sur 1 an (drawdown max) : {_p(ind['max_drawdown_1y'])}
-Volume du dernier jour / moyenne 20 j : {_n(ind['volume_ratio'], 2, '×')}"""
+Plus haut / plus bas 52 sem. : {_n(ind['high_52w'])} / {_n(ind['low_52w'])} [le cours est {fmt.num(abs(ind['from_high_52w']), 1)} % sous son plus haut d'un an]
+Plus bas / plus haut des 3 derniers mois : {_n(ind['low_3m'])} / {_n(ind['high_3m'])}
+Pire baisse sur 1 an (drawdown maximal) : {_p(ind['max_drawdown_1y'])}
+Volume du dernier jour : {_volume_note(ind['volume_ratio'])}
+{signal_text(sig, c)}"""
 
 
 def fundamental_data(q: dict, ind: dict) -> str:
@@ -129,6 +181,7 @@ PER (sur 12 mois glissants) : {_n(q.get('pe'), 1)}
 Rendement du dividende : {_n(q.get('dividend_yield'), 2, ' %')}
 Plus haut / plus bas 52 sem. : {_n(q.get('high_52w'))} / {_n(q.get('low_52w'))}
 Performance 1 an : {_p(ind.get('perf_1y'))}
+Repères de lecture du PER : [moins de 15 = valorisation plutôt basse, 15 à 25 = moyenne, plus de 25 = élevée ; à nuancer selon le secteur et la croissance, non fournis ici]
 Non disponibles : chiffre d'affaires, marges, dette, croissance des bénéfices, comparaison sectorielle."""
 
 
@@ -143,8 +196,9 @@ def contrarian_data(reports: dict[str, str]) -> str:
     return "\n\n".join(f"### {ROLES[k]['label']}\n{v}" for k, v in reports.items())
 
 
-def synthesis_data(name: str, symbol: str, currency: str, reports: dict[str, str], cone: dict | None, bt: dict | None) -> str:
-    parts = [f"Titre : {name} ({symbol})", contrarian_data(reports)]
+def synthesis_data(name: str, symbol: str, currency: str, reports: dict[str, str], cone: dict | None, bt: dict | None,
+                   sig: dict | None = None) -> str:
+    parts = [f"Titre : {name} ({symbol})", contrarian_data(reports), "### Signal calculé\n" + signal_text(sig, currency)]
     if cone:
         h = cone["horizons"]["21"]
         parts.append(

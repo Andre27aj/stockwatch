@@ -117,7 +117,9 @@ async def sparklines(symbols: str, c: Core = Depends(core)) -> dict:
 
 @authed.get("/news")
 async def news(symbol: str, c: Core = Depends(core)) -> list[dict]:
-    return [n.model_dump() for n in await c.market.provider.news(symbol.upper())]
+    sym = symbol.upper()
+    q = await c.market.get_quote(sym)
+    return [n.model_dump() for n in await c.market.provider.news(sym, q.name if q else "")]
 
 
 @authed.get("/markets")

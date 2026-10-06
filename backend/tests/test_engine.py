@@ -88,3 +88,12 @@ def test_messages_fr_format():
     assert price(7412.85, "EUR") == "7 412,85 €"
     assert signed_pct(-3.12) == "−3,12 %"
     assert messages.describe(alert("day_change", {"direction": "down", "pct": 3}), "USD") == "−3 % dans la journée"
+
+
+def test_news_keywords():
+    from app.market.yahoo import news_keywords as k
+
+    assert k("NVDA", "NVIDIA Corporation") == ["NVDA", "NVIDIA"]
+    assert k("MC.PA", "LVMH Moët Hennessy - Louis Vuitton, Société Européenne") == ["LVMH"]
+    assert k("AMD", "Advanced Micro Devices, Inc.") == ["AMD"]
+    assert k("GALP.LS", "Galp Energia, SGPS, S.A.") == ["GALP"]

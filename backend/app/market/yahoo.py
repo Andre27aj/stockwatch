@@ -50,6 +50,24 @@ def _num(v: Any) -> float | None:
     return None if math.isnan(f) or math.isinf(f) else f
 
 
+GENERIC_WORDS = {"inc", "corp", "corporation", "company", "co", "sa", "se", "plc", "ag", "nv", "group", "groupe",
+                 "holding", "holdings", "the", "ltd", "limited", "de", "class", "and", "et"}
+
+
+def news_keywords(symbol: str, name: str) -> list[str]:
+    """Mots qui identifient l'entreprise dans un titre : ticker (sans suffixe de place) + début du nom."""
+    base = symbol.split(".")[0].lstrip("^").split("=")[0]
+    words = [w for w in re.findall(r"[A-Za-zÀ-ÿ0-9&'-]+", name or "") if w.lower() not in GENERIC_WORDS]
+    keys = []
+    if len(base) >= 3 and not base.isdigit():
+        keys.append(base)
+    # Ticker = acronyme du nom (AMD = Advanced Micro Devices) : le premier mot seul serait trop vague.
+    is_acronym = len(words) >= len(base) and "".join(w[0] for w in words[: len(base)]).upper() == base.upper()
+    if words and len(words[0]) >= 3 and not is_acronym:
+        keys.append(words[0])
+    return list({k.lower(): k for k in reversed(keys)}.values())[::-1]  # sans doublon de casse (GALP/Galp)
+
+
 class _TTLCache:
     def __init__(self) -> None:
         self._data: dict[Any, tuple[float, Any]] = {}
@@ -223,27 +241,36 @@ class YahooProvider(Provider):
                 out[s] = pts
         return out
 
-    async def news(self, symbol: str) -> list[NewsItem]:
+    async def news(self, symbol: str, name: str = "") -> list[NewsItem]:
+        """Actus qui citent vraiment l'entreprise dans leur titre.
+
+        La recherche Yahoo par ticker renvoie beaucoup d'articles sur d'autres sociétés (tous étiquetés
+        avec le ticker) : on cherche aussi par nom, puis on ne garde que les titres qui mentionnent
+        le ticker ou le nom.
+        """
+        keywords = news_keywords(symbol, name)
         cached = self._cache.get(("news", symbol), 600)
         if cached is not None:
             return cached
 
         def run() -> list[NewsItem]:
-            items = yf.Search(symbol, max_results=0, news_count=10).news or []
-            out = []
-            for n in items:
-                url = n.get("link")
-                if not url:
-                    continue
-                out.append(NewsItem(title=n.get("title", ""), source=n.get("publisher", ""), url=url,
-                                    ts=_num(n.get("providerPublishTime"))))
-            return out
+            raw: dict[str, dict] = {}
+            for q in dict.fromkeys([symbol, *keywords]):
+                for n in yf.Search(q, max_results=0, news_count=15).news or []:
+                    if n.get("link"):
+                        raw.setdefault(n["link"], n)
+            pattern = re.compile(r"\b(" + "|".join(re.escape(k) for k in keywords) + r")\b", re.I) if keywords else None
+            out = [NewsItem(title=n.get("title", ""), source=n.get("publisher", ""), url=url,
+                            ts=_num(n.get("providerPublishTime")))
+                   for url, n in raw.items() if pattern is None or pattern.search(n.get("title", ""))]
+            out.sort(key=lambda x: x.ts or 0, reverse=True)
+            return out[:15]
 
         try:
             res = await self._run(run)
         except Exception as e:
             log.warning("news %s: %s", symbol, e)
-            res = []
+            return []  # pas de mise en cache d'un échec : on réessaiera au prochain appel
         self._cache.set(("news", symbol), res)
         return res
 

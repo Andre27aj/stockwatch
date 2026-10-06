@@ -86,10 +86,10 @@ class AnalysisService:
             client = llm.Ollama(ai.get("url") or "http://127.0.0.1:11434")
             news = [{"title": n.title, "source": n.source,
                      "date": datetime.fromtimestamp(n.ts).strftime("%d/%m") if n.ts else "?"}
-                    for n in await self.market.provider.news(symbol)]
+                    for n in await self.market.provider.news(symbol, snap.get("name") or "")]
             name, cur, ind = snap.get("name") or symbol, snap.get("currency", ""), qd["indicators"]
             inputs = {
-                "technical": llm.technical_data(name, symbol, cur, ind),
+                "technical": llm.technical_data(name, symbol, cur, ind, qd.get("signal")),
                 "fundamental": llm.fundamental_data(snap, ind),
                 "news": llm.news_data(name, symbol, news),
             }
@@ -100,7 +100,7 @@ class AnalysisService:
                     if role == "contrarian":
                         inputs[role] = llm.contrarian_data(texts)
                     elif role == "synthesis":
-                        inputs[role] = llm.synthesis_data(name, symbol, cur, texts, qd["cone"], qd["backtest"])
+                        inputs[role] = llm.synthesis_data(name, symbol, cur, texts, qd["cone"], qd["backtest"], qd.get("signal"))
                     model = (ai.get("models") or {}).get(role) or ai.get("model")
                     text, secs = await client.chat(model, llm.ROLES[role]["system"], inputs[role])
                     texts[role] = text

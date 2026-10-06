@@ -39,6 +39,8 @@ export function price(v: number | null | undefined, currency?: string | null, de
 
 export function signed(v: number | null | undefined, decimals?: number): string {
   if (v == null || Number.isNaN(v)) return '—'
+  // Une valeur qui s'arrondit à zéro s'affiche « 0,00 », pas « −0,00 ».
+  if (Math.abs(v) < 0.5 * 10 ** -(decimals ?? decimalsFor(v))) v = 0
   const sign = v > 0 ? '+' : v < 0 ? MINUS : ''
   return sign + num(Math.abs(v), decimals)
 }

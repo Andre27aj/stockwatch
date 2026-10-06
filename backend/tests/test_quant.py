@@ -78,3 +78,38 @@ def test_nightly_runs_once_per_weekday(tmp_path):
     assert svc.status["AAPL"]["state"] == "queued"
     assert svc._nightly_tick(tue_evening) is False  # déjà fait aujourd'hui
     assert svc._nightly_tick(datetime(2026, 10, 10, 23, 0, tzinfo=tz)) is False  # samedi
+
+
+def test_signal_on_uptrend_is_buy_and_backtest_consistent():
+    closes = [100 * 1.002 ** i for i in range(800)]
+    sig = quant.signal(closes)
+    assert sig["label"] == "achat"
+    bt = sig["backtest"]
+    # Toujours investi après la période de chauffe : un seul achat, frais compris.
+    assert bt["trades"] == 1
+    assert bt["strategy_return"] < bt["buyhold_return"]
+    assert bt["buy_hit_rate"] == 100
+
+
+def test_signal_on_downtrend_is_sell_and_stays_in_cash():
+    closes = [100 * 0.998 ** i for i in range(800)]
+    sig = quant.signal(closes)
+    assert sig["label"] == "vente"
+    bt = sig["backtest"]
+    assert bt["strategy_return"] == 0 and bt["time_in_market"] == 0
+    assert bt["buyhold_return"] < -50
+    assert bt["sell_hit_rate"] == 100
+
+
+def test_signal_uses_only_past_data():
+    rng = random.Random(7)
+    closes = [100.0]
+    for _ in range(700):
+        closes.append(closes[-1] * math.exp(rng.gauss(0.0003, 0.015)))
+
+    def comps(series, t):
+        return quant._components(t, series, quant.sma_series(series, 50), quant.sma_series(series, 200), quant.rsi_series(series))
+
+    # À chaque date, le signal calculé avec tout l'historique = celui calculé en coupant au jour même.
+    for t in (250, 400, 650):
+        assert comps(closes, t) == comps(closes[: t + 1], t)

@@ -223,5 +223,128 @@ def analyze(bars: list[Bar], price: float | None = None) -> dict:
         "indicators": indicators(bars, price),
         "cone": probability_cone(closes, price),
         "backtest": backtest(closes),
+        "signal": signal(closes),
         "data_points": len(closes),
+    }
+
+
+# --- Signal Achat / Neutre / Vente ------------------------------------------------------------------
+# Règles fixes et publiques, calculées uniquement avec les données disponibles à la date t
+# (donc testables sur le passé). Pas d'IA, pas d'actualités : elles ne sont pas testables.
+SIGNAL_WEIGHTS = {"trend": 0.4, "momentum": 0.4, "rsi": 0.2}
+SIGNAL_THRESHOLD = 0.35
+STRONG_THRESHOLD = 0.7
+TRADE_COST = 0.001  # 0,1 % par changement de position (frais + écart achat/vente)
+
+
+def rsi_series(closes: list[float], n: int = 14) -> list[float | None]:
+    out: list[float | None] = [None] * len(closes)
+    if len(closes) <= n:
+        return out
+    gains = losses = 0.0
+    for i in range(1, n + 1):
+        d = closes[i] - closes[i - 1]
+        gains += max(d, 0)
+        losses += max(-d, 0)
+    avg_g, avg_l = gains / n, losses / n
+    out[n] = 100.0 if avg_l == 0 else 100 - 100 / (1 + avg_g / avg_l)
+    for i in range(n + 1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        avg_g = (avg_g * (n - 1) + max(d, 0)) / n
+        avg_l = (avg_l * (n - 1) + max(-d, 0)) / n
+        out[i] = 100.0 if avg_l == 0 else 100 - 100 / (1 + avg_g / avg_l)
+    return out
+
+
+def _components(t: int, closes: list[float], s50: list[float | None], s200: list[float | None],
+                rsis: list[float | None]) -> dict[str, float] | None:
+    if t < 200 or s50[t] is None or s200[t] is None or rsis[t] is None:
+        return None
+    price = closes[t]
+    trend = (0.5 if price > s200[t] else -0.5) + (0.5 if s50[t] > s200[t] else -0.5)
+    momentum = math.tanh((closes[t] / closes[t - 63] - 1) / 0.10)  # ±10 % sur 3 mois ≈ ±0,76
+    r = rsis[t]
+    rsi_c = 1.0 if r <= 30 else -1.0 if r >= 70 else (50 - r) / 20 * 0.5  # survendu = favorable
+    return {"trend": trend, "momentum": momentum, "rsi": rsi_c}
+
+
+def _score(c: dict[str, float]) -> float:
+    return sum(SIGNAL_WEIGHTS[k] * v for k, v in c.items())
+
+
+def _label(score: float) -> str:
+    return "achat" if score >= SIGNAL_THRESHOLD else "vente" if score <= -SIGNAL_THRESHOLD else "neutre"
+
+
+def signal(closes: list[float], horizon: int = BACKTEST_HORIZON) -> dict | None:
+    """Signal du jour + bilan de la stratégie « suivre le signal » sur tout l'historique.
+
+    Stratégie testée : investi quand le signal est « achat », en liquidités sinon (pas de vente à découvert).
+    Le signal de la veille décide de la position du jour : aucune information du futur n'est utilisée.
+    """
+    n = len(closes)
+    if n < 260:
+        return None
+    s50, s200, rsis = sma_series(closes, 50), sma_series(closes, 200), rsi_series(closes)
+    comps_now = _components(n - 1, closes, s50, s200, rsis)
+    if comps_now is None:
+        return None
+    score_now = _score(comps_now)
+
+    start = 200
+    strat = hold = 1.0
+    peak_s = peak_h = 1.0
+    mdd_s = mdd_h = 0.0
+    invested = False
+    days_in = trades = 0
+    buy_hits = buy_n = sell_hits = sell_n = 0
+    for t in range(start, n - 1):
+        c = _components(t, closes, s50, s200, rsis)
+        if c is None:
+            continue
+        lab = _label(_score(c))
+        want = lab == "achat"
+        if want != invested:
+            strat *= 1 - TRADE_COST
+            trades += 1
+            invested = want
+        ret = closes[t + 1] / closes[t]
+        if invested:
+            strat *= ret
+            days_in += 1
+        hold *= ret
+        peak_s, peak_h = max(peak_s, strat), max(peak_h, hold)
+        mdd_s, mdd_h = min(mdd_s, strat / peak_s - 1), min(mdd_h, hold / peak_h - 1)
+        if t + horizon < n and (t - start) % BACKTEST_STEP == 0:
+            fwd_up = closes[t + horizon] > closes[t]
+            if lab == "achat":
+                buy_n += 1
+                buy_hits += fwd_up
+            elif lab == "vente":
+                sell_n += 1
+                sell_hits += not fwd_up
+    days = n - 1 - start
+    years = days / TRADING_DAYS
+    comp_labels = {"trend": "Tendance (cours et moyennes 50/200 j)", "momentum": "Élan sur 3 mois", "rsi": "RSI (survendu = favorable)"}
+    return {
+        "label": _label(score_now),
+        "strength": "fort" if abs(score_now) >= STRONG_THRESHOLD else "modéré",
+        "score": score_now,
+        "threshold": SIGNAL_THRESHOLD,
+        "components": [{"key": k, "label": comp_labels[k], "value": v, "weight": SIGNAL_WEIGHTS[k]} for k, v in comps_now.items()],
+        "backtest": {
+            "years": round(years, 1),
+            "strategy_return": (strat - 1) * 100,
+            "buyhold_return": (hold - 1) * 100,
+            "strategy_max_drawdown": mdd_s * 100,
+            "buyhold_max_drawdown": mdd_h * 100,
+            "time_in_market": days_in / days * 100 if days else None,
+            "trades": trades,
+            "trade_cost_pct": TRADE_COST * 100,
+            "horizon_days": horizon,
+            "buy_hit_rate": buy_hits / buy_n * 100 if buy_n else None,
+            "buy_samples": buy_n,
+            "sell_hit_rate": sell_hits / sell_n * 100 if sell_n else None,
+            "sell_samples": sell_n,
+        },
     }

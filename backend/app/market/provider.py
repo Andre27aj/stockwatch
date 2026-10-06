@@ -95,7 +95,7 @@ class Provider(ABC):
     async def intraday(self, symbols: list[str]) -> dict[str, list[tuple[int, float]]]:
         """Courbe du jour (pas ~5 min) pour les sparklines."""
 
-    async def news(self, symbol: str) -> list[NewsItem]:
+    async def news(self, symbol: str, name: str = "") -> list[NewsItem]:
         return []
 
     @abstractmethod

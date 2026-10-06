@@ -185,7 +185,31 @@ export interface BacktestModel {
   prediction: 'hausse' | 'baisse' | null
 }
 
+export interface Signal {
+  label: 'achat' | 'neutre' | 'vente'
+  strength: 'fort' | 'modéré'
+  score: number
+  threshold: number
+  components: { key: string; label: string; value: number; weight: number }[]
+  backtest: {
+    years: number
+    strategy_return: number
+    buyhold_return: number
+    strategy_max_drawdown: number
+    buyhold_max_drawdown: number
+    time_in_market: number | null
+    trades: number
+    trade_cost_pct: number
+    horizon_days: number
+    buy_hit_rate: number | null
+    buy_samples: number
+    sell_hit_rate: number | null
+    sell_samples: number
+  }
+}
+
 export interface Quant {
+  signal: Signal | null
   indicators: Indicators
   cone: { price: number; sigma_daily: number; horizons: Record<string, ConeLevels> } | null
   backtest: { horizon_days: number; years: number; up_share: number | null; models: Record<string, BacktestModel> } | null

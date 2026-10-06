@@ -102,7 +102,7 @@ class DemoProvider(Provider):
             out[s] = [(b.time, b.close) for b in bars]
         return out
 
-    async def news(self, symbol: str) -> list[NewsItem]:
+    async def news(self, symbol: str, name: str = "") -> list[NewsItem]:
         return [NewsItem(title=f"{CATALOG.get(symbol, (symbol,))[0]} : actualité de démonstration", source="Démo",
                          url="https://example.com", ts=time.time() - 3600)]
 

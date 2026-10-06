@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, Loader2, Sparkles } from 'lucide-react'
 import { api } from '../lib/api'
 import * as f from '../lib/format'
-import type { AnalysisRecord, AnalysisStatus, ConeLevels, Quant } from '../lib/types'
+import type { AnalysisRecord, AnalysisStatus, ConeLevels, Quant, Signal } from '../lib/types'
 import { Button, ICON, Skeleton, cx } from './ui'
 
 const STEPS = ['technical', 'fundamental', 'news', 'contrarian', 'synthesis'] as const
@@ -45,6 +45,7 @@ export function AnalysisPanel({ symbol, currency }: { symbol: string; currency: 
 
   return (
     <div className="flex flex-col gap-6">
+      {q.signal && <SignalCard sig={q.signal} symbol={symbol} />}
       <Indicators q={q} currency={currency} />
       {q.cone && <Cone cone={q.cone} currency={currency} />}
       {q.backtest && <Backtest bt={q.backtest} symbol={symbol} />}
@@ -54,6 +55,107 @@ export function AnalysisPanel({ symbol, currency }: { symbol: string; currency: 
         les textes sont rédigés par une IA locale, qui peut se tromper.
       </p>
     </div>
+  )
+}
+
+// --- Signal Achat / Neutre / Vente --------------------------------------------------------------------
+const SIGNAL_UI = {
+  achat: { word: 'Achat', arrow: '▲', text: 'text-up', bg: 'bg-up-soft' },
+  neutre: { word: 'Neutre', arrow: '●', text: 'text-ink-muted', bg: 'bg-bg-200' },
+  vente: { word: 'Vente', arrow: '▼', text: 'text-down', bg: 'bg-down-soft' },
+}
+
+function SignalCard({ sig, symbol }: { sig: Signal; symbol: string }) {
+  const ui = SIGNAL_UI[sig.label]
+  const b = sig.backtest
+  const pos = (v: number) => `${((v + 1) / 2) * 100}%`
+  const beatHold = b.strategy_return > b.buyhold_return
+  const saferDd = b.strategy_max_drawdown > b.buyhold_max_drawdown
+  const verdict = beatHold
+    ? `Sur ${f.num(b.years, 1)} ans, suivre ce signal a rapporté plus que garder ${symbol}.`
+    : saferDd
+      ? `Sur ${f.num(b.years, 1)} ans, garder ${symbol} a rapporté plus que suivre ce signal ; le signal a surtout limité les chutes.`
+      : `Sur ${f.num(b.years, 1)} ans, garder ${symbol} a fait mieux que suivre ce signal, en gain comme en risque.`
+  const maxAbs = Math.max(Math.abs(b.strategy_return), Math.abs(b.buyhold_return), 1)
+
+  return (
+    <section className={cx('rounded-lg border border-line p-4', ui.bg)}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="overline text-ink-faint">Signal du jour</p>
+          <p className={cx('mt-1 flex items-center gap-2 text-[28px] font-semibold leading-8', ui.text)}>
+            <span aria-hidden className="text-[18px]">{ui.arrow}</span>
+            {ui.word}
+            <span className="text-body font-medium text-ink-muted">· {sig.strength}</span>
+          </p>
+        </div>
+        <div className="w-full max-w-64 sm:w-64">
+          <div className="relative h-2 rounded-full bg-gradient-to-r from-down via-bg-300 to-up opacity-80">
+            <div className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg-100 bg-ink" style={{ left: pos(Math.max(-1, Math.min(1, sig.score))) }} />
+          </div>
+          <div className="mt-1 flex justify-between num-xs text-ink-faint">
+            <span>Vente</span>
+            <span>score {f.signed(sig.score, 2)}</span>
+            <span>Achat</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <div>
+          <p className="mb-2 text-label text-ink-muted">Ce qui compose le signal</p>
+          <ul className="flex flex-col gap-2">
+            {sig.components.map((c) => (
+              <li key={c.key}>
+                <div className="flex justify-between gap-2 text-label font-normal">
+                  <span className="text-ink-muted">
+                    {c.label} <span className="text-ink-faint">· poids {f.num(c.weight * 100, 0)}&nbsp;%</span>
+                  </span>
+                  <span className={cx('num-xs', c.value > 0.05 ? 'text-up' : c.value < -0.05 ? 'text-down' : 'text-ink-muted')}>{f.signed(c.value, 2)}</span>
+                </div>
+                <div className="relative mt-1 h-1.5 rounded-full bg-bg-300">
+                  <div className="absolute inset-y-0 left-1/2 w-px bg-line-strong" />
+                  <div
+                    className={cx('absolute inset-y-0 rounded-full', c.value >= 0 ? 'bg-up' : 'bg-down')}
+                    style={c.value >= 0 ? { left: '50%', width: `${c.value * 50}%` } : { right: '50%', width: `${-c.value * 50}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p className="mb-2 text-label text-ink-muted">Bilan sur {f.num(b.years, 1)} ans, frais compris</p>
+          {[
+            ['Suivre le signal', b.strategy_return, b.strategy_max_drawdown],
+            ['Garder l\'action', b.buyhold_return, b.buyhold_max_drawdown],
+          ].map(([label, ret, dd]) => (
+            <div key={label as string} className="mb-2">
+              <div className="flex justify-between gap-2 text-label font-normal">
+                <span className="text-ink-muted">{label}</span>
+                <span className="num-xs">
+                  <span className={(ret as number) >= 0 ? 'text-up' : 'text-down'}>{f.signedPct(ret as number, 0)}</span>
+                  <span className="text-ink-faint"> · pire baisse {f.signedPct(dd as number, 0)}</span>
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 rounded-full bg-bg-300">
+                <div className={cx('h-full rounded-full', (ret as number) >= 0 ? 'bg-up' : 'bg-down')} style={{ width: `${(Math.abs(ret as number) / maxAbs) * 100}%` }} />
+              </div>
+            </div>
+          ))}
+          <p className="text-label font-normal text-ink-faint">
+            Investi {f.num(b.time_in_market, 0)}&nbsp;% du temps · {b.trades} changements de position · après un signal achat, hausse dans le mois{' '}
+            {f.num(b.buy_hit_rate, 0)}&nbsp;% du temps.
+          </p>
+        </div>
+      </div>
+
+      <p className="mt-3 text-body text-ink">{verdict}</p>
+      <p className="mt-1 text-label font-normal text-ink-faint">
+        Signal automatique calculé par des règles fixes (tendance, élan sur 3 mois, RSI), sans l'IA ni les actualités. Ce n'est pas un conseil : les performances passées ne préjugent pas
+        des performances futures.
+      </p>
+    </section>
   )
 }
 
