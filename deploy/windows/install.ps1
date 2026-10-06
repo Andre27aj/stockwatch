@@ -96,7 +96,8 @@ if ($LASTEXITCODE -ne 0) { throw "Activation de Funnel impossible. Active HTTPS 
 
 $dns = (& $ts status --json | ConvertFrom-Json).Self.DNSName.TrimEnd('.')
 $url = "https://$dns"
-$lines = Get-Content $EnvFile | Where-Object { $_ -notmatch '^SW_PUBLIC_URL=' -and $_ -notmatch '^SW_CORS_ORIGINS=' }
+# @(...) : sans lui, un fichier d'une seule ligne donne une chaine, et += collerait le texte au mot de passe.
+$lines = @(Get-Content $EnvFile | Where-Object { $_ -notmatch '^SW_PUBLIC_URL=' -and $_ -notmatch '^SW_CORS_ORIGINS=' })
 $lines += "SW_PUBLIC_URL=$url"
 $lines += "SW_CORS_ORIGINS=[`"$url`"]"
 Set-Content -Path $EnvFile -Encoding ascii -Value $lines
