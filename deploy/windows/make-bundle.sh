@@ -10,7 +10,7 @@ mkdir -p "$OUT/backend" "$OUT/frontend" "$OUT/initial-data"
 cp -R "$ROOT/frontend/dist" "$OUT/frontend/dist"
 cp -R "$ROOT/backend/app" "$ROOT/backend/pyproject.toml" "$ROOT/backend/uv.lock" "$ROOT/backend/.python-version" "$OUT/backend/" 2>/dev/null || true
 find "$OUT/backend" -name __pycache__ -prune -exec rm -rf {} +
-cp "$ROOT"/deploy/windows/{install.ps1,run.cmd,INSTALLER.cmd} "$OUT/"
+cp "$ROOT"/deploy/windows/{install.ps1,run.cmd,INSTALLER.cmd,update-stockwatch.ps1} "$OUT/"
 if [ -f "$ROOT/backend/data/stockwatch.db" ]; then
   sqlite3 "$ROOT/backend/data/stockwatch.db" ".backup '$OUT/initial-data/stockwatch.db'"
   cp "$ROOT/backend/data/vapid_private.pem" "$OUT/initial-data/" 2>/dev/null || true
