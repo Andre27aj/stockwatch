@@ -206,9 +206,17 @@ export function PriceChart({ history, quote, alerts, chartType, loading, error, 
     return () => {
       alertLinesRef.current.clear()
       prevLineRef.current = null
-      markersRef.current?.detach()
+      // En quittant la page, le graphique entier a déjà été détruit (effet de création, nettoyé en premier) :
+      // retirer la série d'un graphique détruit lève une erreur qui effaçait toute l'app.
+      if (chartRef.current === chart) {
+        try {
+          markersRef.current?.detach()
+          chart.removeSeries(s)
+        } catch {
+          /* graphique déjà libéré */
+        }
+      }
       markersRef.current = null
-      chart.removeSeries(s)
       seriesRef.current = null
     }
   }, [chartType])

@@ -14,7 +14,8 @@ Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.Co
 Start-Sleep 2
 # Code et front remplaces ; backend\data et backend\.env ne sont pas dans le zip, donc intacts.
 Remove-Item (Join-Path $root 'backend\app') -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item (Join-Path $root 'frontend\dist') -Recurse -Force -ErrorAction SilentlyContinue
+# frontend\dist n'est pas vide avant copie : les anciens fichiers restent, pour qu'une page encore ouverte
+# dans un navigateur continue de fonctionner jusqu'a son rechargement.
 Copy-Item (Join-Path $tmp 'StockWatch\*') $root -Recurse -Force
 Remove-Item $tmp -Recurse -Force
 & (Join-Path $root 'install.ps1')

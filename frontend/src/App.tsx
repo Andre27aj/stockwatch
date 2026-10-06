@@ -10,6 +10,7 @@ import { AlertEditorHost } from './components/AlertEditor'
 import { Sidebar, TabBar } from './components/Nav'
 import { Toaster } from './components/Toaster'
 import { Skeleton } from './components/ui'
+import { ErrorBoundary, clearChunkReloadFlag } from './components/ErrorBoundary'
 import { Dashboard } from './pages/Dashboard'
 import { WatchlistPanel } from './pages/Watchlist'
 const StockView = lazy(() => import('./pages/Stock').then((m) => ({ default: m.StockView })))
@@ -59,6 +60,7 @@ function Shell() {
   const location = useLocation()
 
   useEffect(() => {
+    clearChunkReloadFlag()
     startLive()
     registerServiceWorker()
     return () => stopLive()
@@ -76,15 +78,18 @@ function Shell() {
 
   if (location.pathname === '/onboarding')
     return (
-      <Suspense fallback={<PageFallback />}>
-        <Onboarding />
-      </Suspense>
+      <ErrorBoundary resetKey={location.pathname}>
+        <Suspense fallback={<PageFallback />}>
+          <Onboarding />
+        </Suspense>
+      </ErrorBoundary>
     )
 
   return (
     <div className="flex min-h-dvh">
       <Sidebar />
       <main className="min-w-0 flex-1 pb-20 lg:pb-0">
+        <ErrorBoundary resetKey={location.pathname}>
         <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
@@ -96,6 +101,7 @@ function Shell() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
+        </ErrorBoundary>
       </main>
       <TabBar />
       <Toaster />
