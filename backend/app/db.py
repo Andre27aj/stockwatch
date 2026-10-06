@@ -79,13 +79,32 @@ CREATE TABLE IF NOT EXISTS positions (
     note TEXT NOT NULL DEFAULT '',
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS watch_picks (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    symbol TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    currency TEXT NOT NULL DEFAULT '',
+    price REAL,
+    theme TEXT NOT NULL,
+    score REAL NOT NULL,
+    reason TEXT NOT NULL,
+    source TEXT NOT NULL,
+    model TEXT,
+    bench TEXT NOT NULL,
+    bench_price REAL,
+    outcomes TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS watch_picks_day ON watch_picks(day);
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
 """
 
-JSON_COLUMNS = {"settings", "params", "channels", "state", "payload", "delivered_channels", "keys", "quant", "reports"}
+JSON_COLUMNS = {"settings", "params", "channels", "state", "payload", "delivered_channels", "keys", "quant", "reports", "outcomes"}
 
 USER_ID = 1  # V1 mono-utilisateur
 

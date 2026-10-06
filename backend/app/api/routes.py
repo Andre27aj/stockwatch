@@ -541,6 +541,26 @@ async def ai_models(url: str | None = None, c: Core = Depends(core)) -> dict:
         return {"ok": False, "models": [], "error": str(e)}
 
 
+# --- Actions à surveiller --------------------------------------------------------------------------
+@authed.get("/picks")
+def get_picks(c: Core = Depends(core)) -> dict:
+    from ..analysis.screener import THEMES
+
+    picks = c.screener.today()
+    for p in picks:
+        q = c.market.quotes.get(p["symbol"])
+        p["current"] = q.price if q else None
+        p["theme_label"] = THEMES.get(p["theme"], p["theme"])
+    return {"day": picks[0]["day"] if picks else None, "picks": picks, "status": c.screener.status,
+            "scoreboard": c.screener.scoreboard()}
+
+
+@authed.post("/picks/run")
+def run_picks(c: Core = Depends(core)) -> dict:
+    started = c.jobs.start_picks("manual")
+    return {"started": started, "status": c.screener.status}
+
+
 # --- Surveillance, sauvegardes, récap ----------------------------------------------------------------
 @authed.get("/system")
 def system_status(c: Core = Depends(core)) -> dict:

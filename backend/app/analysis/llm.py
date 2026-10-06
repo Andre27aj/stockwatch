@@ -29,16 +29,19 @@ class Ollama:
             raise OllamaError(f"Ollama injoignable sur {self.url} ({e.__class__.__name__}).") from e
         return sorted(m["name"] for m in r.json().get("models", []))
 
-    async def chat(self, model: str, system: str, user: str) -> tuple[str, float]:
+    async def chat(self, model: str, system: str, user: str, json_mode: bool = False) -> tuple[str, float]:
         t0 = time.monotonic()
         try:
             async with httpx.AsyncClient(timeout=TIMEOUT) as c:
-                r = await c.post(f"{self.url}/api/chat", json={
+                payload = {
                     "model": model,
                     "stream": False,
                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                     "options": {"temperature": 0.3, "num_ctx": 4096},
-                })
+                }
+                if json_mode:
+                    payload["format"] = "json"  # Ollama contraint la sortie à du JSON valide
+                r = await c.post(f"{self.url}/api/chat", json=payload)
         except httpx.HTTPError as e:
             raise OllamaError(f"Ollama injoignable sur {self.url} ({e.__class__.__name__}).") from e
         if r.status_code == 404:

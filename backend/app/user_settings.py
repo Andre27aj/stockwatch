@@ -31,6 +31,8 @@ DEFAULTS: dict[str, Any] = {
     "monitoring": {"heartbeat_url": "", "stream_alerts": True},
     # Récap de fin de journée envoyé sur les canaux par défaut (lundi-vendredi).
     "recap": {"enabled": True, "time": "22:15"},
+    # Actions à surveiller : sélection quotidienne (lundi-vendredi) de 5 titres hors watchlist.
+    "picks": {"enabled": True, "time": "08:00", "notify": False},
     "onboarded": False,
 }
 

@@ -118,6 +118,23 @@ export function SettingsPage() {
         <RecapRows s={s} set={set} />
       </Section>
 
+      <Section title="Actions à surveiller" description="Chaque matin de semaine, 5 titres hors de ta watchlist, repérés par des règles puis choisis par l'IA.">
+        <Row
+          title="Sélection quotidienne"
+          description="Analyse les listes Yahoo (actions US) et les grandes valeurs européennes, du lundi au vendredi."
+          action={<Switch label="Actions à surveiller" checked={s.picks.enabled} onChange={(v) => set({ picks: { enabled: v } })} />}
+        >
+          {s.picks.enabled && (
+            <div className="flex flex-wrap items-center gap-3">
+              <input type="time" value={s.picks.time} onChange={(e) => set({ picks: { time: e.target.value } })} className={cx(inputClass, 'w-28 num-sm')} />
+              <label className="flex items-center gap-2 text-body text-ink-muted">
+                <Switch label="Notification" checked={s.picks.notify} onChange={(v) => set({ picks: { notify: v } })} /> Me notifier de la sélection
+              </label>
+            </div>
+          )}
+        </Row>
+      </Section>
+
       <Section title="Surveillance" description="Être prévenu si StockWatch tombe ou si les prix n'arrivent plus.">
         <MonitoringRows s={s} set={set} />
       </Section>

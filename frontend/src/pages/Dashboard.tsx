@@ -9,6 +9,7 @@ import { useLive, useLiveSymbols } from '../lib/live'
 import type { Market, Quote } from '../lib/types'
 import { Sparkline } from '../components/Sparkline'
 import { PortfolioCard } from '../components/Portfolio'
+import { PicksCard } from '../components/Picks'
 import { Button, Card, ChangeBadge, DataBadge, EmptyState, ICON, MarketStatus, Price, SectionTitle, Skeleton, TickerLogo, cx } from '../components/ui'
 
 const INDICES: { symbol: string; label: string }[] = [
@@ -63,6 +64,8 @@ export function Dashboard() {
       </Card>
 
       <PortfolioCard />
+
+      <PicksCard />
 
       {wl.data && wl.data.items.length === 0 ? (
         <Card>

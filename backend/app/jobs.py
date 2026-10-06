@@ -38,6 +38,7 @@ class Jobs:
         self._last_heartbeat = 0.0
         self.stream_alerted = False
         self.last_heartbeat: dict | None = None
+        self._picks_task: asyncio.Task | None = None
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._loop(), name="jobs")
@@ -49,7 +50,8 @@ class Jobs:
     async def _loop(self) -> None:
         await asyncio.sleep(30)  # laisse le flux démarrer
         while True:
-            for job in (self.refresh_ls, self.check_stream, self.heartbeat, self.daily_backup, self.daily_recap):
+            for job in (self.refresh_ls, self.check_stream, self.heartbeat, self.daily_backup, self.daily_recap,
+                        self.daily_picks, self.daily_pick_outcomes):
                 try:
                     await job()
                 except Exception:
@@ -65,6 +67,44 @@ class Jobs:
             return []
         url = f"{self.c.settings.public_url.rstrip('/')}{path}"
         return await self.c.notifier.dispatch(channels, Message(title=title, body=body, url=url, tag="system"), settings)
+
+    # --- actions à surveiller ------------------------------------------------------------------------------
+    def start_picks(self, trigger: str = "manual") -> bool:
+        """Lance la sélection en arrière-plan (plusieurs minutes) ; False si elle tourne déjà."""
+        if self._picks_task and not self._picks_task.done():
+            return False
+        self._picks_task = asyncio.create_task(self._run_picks(trigger), name="picks")
+        return True
+
+    async def _run_picks(self, trigger: str) -> None:
+        settings = get_settings(self.c.db)
+        try:
+            picks = await self.c.screener.run(settings["ai"], trigger)
+        except Exception:
+            return
+        await self.c.sync_symbols()  # prix en direct des 5 titres du jour
+        if trigger == "auto" and settings["picks"].get("notify") and picks:
+            await self._notify("Actions à surveiller aujourd'hui",
+                               " · ".join(p["symbol"] for p in picks) + "\nOuvre l'app pour voir pourquoi.", settings)
+
+    async def daily_picks(self) -> None:
+        settings = get_settings(self.c.db)
+        pk = settings["picks"]
+        now = self._now(settings)
+        if not pk.get("enabled") or now.weekday() >= 5 or now.strftime("%H:%M") < (pk.get("time") or "08:00"):
+            return
+        if self.c.db.kv_get("picks_date") == now.date().isoformat():
+            return
+        self.c.db.kv_set("picks_date", now.date().isoformat())
+        self.start_picks("auto")
+
+    async def daily_pick_outcomes(self) -> None:
+        settings = get_settings(self.c.db)
+        now = self._now(settings)
+        if now.strftime("%H:%M") < "23:00" or self.c.db.kv_get("pick_outcomes_date") == now.date().isoformat():
+            return
+        self.c.db.kv_set("pick_outcomes_date", now.date().isoformat())
+        await self.c.screener.update_outcomes()
 
     async def refresh_ls(self) -> None:
         await self.c.ls.refresh(portfolio.positions(self.c.db))

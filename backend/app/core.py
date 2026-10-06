@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from .alerts.service import AlertService
 from . import portfolio
 from .auth import Auth
+from .analysis.screener import Screener
 from .jobs import Jobs
 from .market.lsx import LSPrices
 from .analysis.service import AnalysisService
@@ -84,6 +85,7 @@ class Core:
         self.hub = Hub(self.market)
         self.analysis = AnalysisService(self.db, self.market)
         self.ls = LSPrices()
+        self.screener = Screener(self.db, provider)
         self.jobs = Jobs(self)
         self.market.add_listener(self.alerts.on_quote)
         self.market.add_listener(self.hub.on_quote)
@@ -112,7 +114,7 @@ class Core:
 
     async def sync_symbols(self) -> None:
         self.alerts.reload()
-        base = set(self.watchlist_tickers()) | self.alerts.tickers()
+        base = set(self.watchlist_tickers()) | self.alerts.tickers() | {p["symbol"] for p in self.screener.today()}
         await self.market.set_base_symbols(base | portfolio.needed_symbols(self.db, self.market.quotes))
         # 2e passe : les devises des titres en portefeuille ne sont connues qu'une fois leurs cotations chargées.
         await self.market.set_base_symbols(base | portfolio.needed_symbols(self.db, self.market.quotes))

@@ -151,6 +151,7 @@ export interface Settings {
   ai: AiSettings
   monitoring: { heartbeat_url: string; stream_alerts: boolean }
   recap: { enabled: boolean; time: string }
+  picks: { enabled: boolean; time: string; notify: boolean }
   onboarded: boolean
 }
 
@@ -293,4 +294,28 @@ export interface SystemStatus {
   backups: { name: string; size: number; at: number }[]
   last_backup: number | null
   extra_backup_dir: string | null
+}
+
+export interface WatchPick {
+  id: number
+  day: string
+  rank: number
+  created_at: number
+  symbol: string
+  name: string
+  currency: string
+  price: number | null
+  current: number | null
+  theme: string
+  theme_label: string
+  reason: string
+  source: string
+  model: string | null
+}
+
+export interface PicksResponse {
+  day: string | null
+  picks: WatchPick[]
+  status: { state: 'idle' | 'running' | 'done' | 'error'; step?: string; error?: string; candidates?: number; scored?: number }
+  scoreboard: Record<string, { n: number; avg: number; bench_avg: number; beat_share: number }>
 }

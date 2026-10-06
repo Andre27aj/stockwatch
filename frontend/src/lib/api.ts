@@ -1,4 +1,5 @@
 import type {
+  PicksResponse,
   Portfolio,
   SystemStatus,
   AnalysisRecord,
@@ -94,6 +95,9 @@ export const api = {
   portfolio: () => request<Portfolio>('GET', '/portfolio'),
   setPosition: (symbol: string, p: { quantity: number; cost_price: number; note?: string; isin?: string }) => request<Portfolio>('PUT', `/portfolio/${q(symbol)}`, p),
   deletePosition: (symbol: string) => request<Portfolio>('DELETE', `/portfolio/${q(symbol)}`),
+
+  picks: () => request<PicksResponse>('GET', '/picks'),
+  runPicks: () => request<{ started: boolean }>('POST', '/picks/run'),
 
   system: () => request<SystemStatus>('GET', '/system'),
   testHeartbeat: () => request<{ ok: boolean }>('POST', '/system/heartbeat'),
