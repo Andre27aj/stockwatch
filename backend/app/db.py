@@ -1,0 +1,136 @@
+"""Accès SQLite. Volontairement simple : une connexion partagée protégée par un verrou.
+
+Le volume (un utilisateur, quelques dizaines de titres) ne justifie pas un ORM ni un pool.
+"""
+
+import json
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    email TEXT,
+    settings TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS watchlists (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS watchlist_items (
+    watchlist_id INTEGER NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
+    ticker TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (watchlist_id, ticker)
+);
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    ticker TEXT NOT NULL,
+    type TEXT NOT NULL,
+    params TEXT NOT NULL DEFAULT '{}',
+    channels TEXT NOT NULL DEFAULT '[]',
+    frequency TEXT NOT NULL DEFAULT 'once',
+    cooldown_min INTEGER NOT NULL DEFAULT 30,
+    active_hours TEXT NOT NULL DEFAULT 'always',
+    note TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    state TEXT NOT NULL DEFAULT '{}',
+    last_triggered_at REAL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS alerts_ticker ON alerts(ticker);
+CREATE TABLE IF NOT EXISTS alert_events (
+    id INTEGER PRIMARY KEY,
+    alert_id INTEGER REFERENCES alerts(id) ON DELETE SET NULL,
+    ticker TEXT NOT NULL,
+    type TEXT NOT NULL,
+    triggered_at REAL NOT NULL,
+    price REAL NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}',
+    delivered_channels TEXT NOT NULL DEFAULT '[]',
+    read INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS alert_events_time ON alert_events(triggered_at);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    keys TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analyses (
+    id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    quant TEXT NOT NULL DEFAULT '{}',
+    reports TEXT NOT NULL DEFAULT '{}',
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS analyses_ticker ON analyses(ticker, created_at);
+CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+JSON_COLUMNS = {"settings", "params", "channels", "state", "payload", "delivered_channels", "keys", "quant", "reports"}
+
+USER_ID = 1  # V1 mono-utilisateur
+
+
+class Database:
+    def __init__(self, path: Path | str):
+        self.conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.execute("PRAGMA journal_mode = WAL")
+        self.lock = threading.RLock()
+        with self.lock:
+            self.conn.executescript(SCHEMA)
+            self._bootstrap()
+
+    def _bootstrap(self) -> None:
+        if not self.one("SELECT id FROM users WHERE id = ?", (USER_ID,)):
+            self.execute("INSERT INTO users (id, settings) VALUES (?, '{}')", (USER_ID,))
+        if not self.one("SELECT id FROM watchlists WHERE user_id = ?", (USER_ID,)):
+            self.execute("INSERT INTO watchlists (user_id, name, position) VALUES (?, 'Ma watchlist', 0)", (USER_ID,))
+
+    @staticmethod
+    def _decode(row: sqlite3.Row | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        d = dict(row)
+        for k in JSON_COLUMNS & d.keys():
+            if isinstance(d[k], str):
+                d[k] = json.loads(d[k])
+        return d
+
+    def execute(self, sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:
+        with self.lock:
+            return self.conn.execute(sql, params)
+
+    def one(self, sql: str, params: tuple | dict = ()) -> dict[str, Any] | None:
+        with self.lock:
+            return self._decode(self.conn.execute(sql, params).fetchone())
+
+    def all(self, sql: str, params: tuple | dict = ()) -> list[dict[str, Any]]:
+        with self.lock:
+            return [self._decode(r) for r in self.conn.execute(sql, params).fetchall()]  # type: ignore[misc]
+
+    def kv_get(self, key: str) -> str | None:
+        row = self.one("SELECT value FROM kv WHERE key = ?", (key,))
+        return row["value"] if row else None
+
+    def kv_set(self, key: str, value: str) -> None:
+        self.execute(
+            "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+
+def dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)

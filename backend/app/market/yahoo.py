@@ -1,0 +1,311 @@
+"""Fournisseur Yahoo Finance : flux temps réel (WebSocket Yahoo) + historique/recherche via yfinance.
+
+Gratuit et sans clé, couvre US et Europe. yfinance est bloquant : chaque appel passe par
+asyncio.to_thread et les réponses sont mises en cache pour ne pas se faire limiter.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import re
+import time
+from typing import Any
+
+import websockets
+import yfinance as yf
+
+from .hours import exchange_for
+from .provider import Bar, History, NewsItem, Provider, Quote, SearchResult, Tick, TickHandler
+
+log = logging.getLogger(__name__)
+
+STREAM_URL = "wss://streamer.finance.yahoo.com/?version=2"
+HEARTBEAT_S = 15
+
+# période -> (period yfinance, interval yfinance, secondes par barre)
+YF_PERIODS: dict[str, tuple[str, str, int]] = {
+    "1D": ("1d", "1m", 60),
+    "5D": ("5d", "5m", 300),
+    "1M": ("1mo", "30m", 1800),
+    "6M": ("6mo", "1d", 86400),
+    "YTD": ("ytd", "1d", 86400),
+    "1Y": ("1y", "1d", 86400),
+    "5Y": ("5y", "1wk", 604800),
+    "MAX": ("max", "1mo", 2592000),
+    # Interne (analyse) : 5 ans en barres journalières, pour les indicateurs et le backtest.
+    "5YD": ("5y", "1d", 86400),
+}
+HISTORY_TTL = {"1D": 30, "5D": 120}
+DEFAULT_HISTORY_TTL = 900
+
+
+def _num(v: Any) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(f) or math.isinf(f) else f
+
+
+class _TTLCache:
+    def __init__(self) -> None:
+        self._data: dict[Any, tuple[float, Any]] = {}
+
+    def get(self, key: Any, ttl: float) -> Any | None:
+        hit = self._data.get(key)
+        if hit and time.monotonic() - hit[0] < ttl:
+            return hit[1]
+        return None
+
+    def set(self, key: Any, value: Any) -> None:
+        self._data[key] = (time.monotonic(), value)
+
+
+class YahooProvider(Provider):
+    name = "yahoo"
+
+    def __init__(self) -> None:
+        self._cache = _TTLCache()
+        self._symbols: set[str] = set()
+        self._ws: Any = None
+        self._decoder = yf.AsyncWebSocket(verbose=False)  # utilisé uniquement pour décoder le protobuf
+        self._sem = asyncio.Semaphore(6)
+
+    async def _run(self, fn, *args, **kwargs):
+        async with self._sem:
+            return await asyncio.to_thread(fn, *args, **kwargs)
+
+    # --- Recherche ---------------------------------------------------------
+    async def search(self, q: str) -> list[SearchResult]:
+        q = q.strip()
+        if not q:
+            return []
+        cached = self._cache.get(("search", q.lower()), 3600)
+        if cached is not None:
+            return cached
+
+        def run() -> list[SearchResult]:
+            s = yf.Search(q, max_results=10, news_count=0, enable_fuzzy_query=True)
+            out = []
+            # Les paires de devises (ex. AMD=X, le dram arménien) polluent la recherche d'actions :
+            # on ne les garde que si la requête ressemble à une paire (EURUSD, EUR/USD, EURUSD=X).
+            wants_fx = bool(re.fullmatch(r"[A-Za-z]{3}[/ ]?[A-Za-z]{3}(=X)?", q))
+            allowed = {"EQUITY", "ETF", "INDEX", "CRYPTOCURRENCY", "MUTUALFUND"} | ({"CURRENCY"} if wants_fx else set())
+            for r in s.quotes:
+                if r.get("quoteType") not in allowed:
+                    continue
+                out.append(SearchResult(
+                    symbol=r["symbol"],
+                    name=r.get("longname") or r.get("shortname") or r["symbol"],
+                    exchange_name=r.get("exchDisp") or r.get("exchange") or "",
+                    type=r.get("quoteType", ""),
+                ))
+            return out
+
+        res = await self._run(run)
+        self._cache.set(("search", q.lower()), res)
+        return res
+
+    # --- Cotation ------------------------------------------------------------
+    async def quote(self, symbol: str) -> Quote | None:
+        cached = self._cache.get(("quote", symbol), 20)
+        if cached is not None:
+            return cached
+
+        def run() -> Quote | None:
+            info = yf.Ticker(symbol).info or {}
+            price = _num(info.get("regularMarketPrice") or info.get("currentPrice"))
+            if price is None:
+                return None
+            ex = exchange_for(symbol, info.get("exchange"))
+            dy = _num(info.get("dividendYield"))
+            return Quote(
+                symbol=symbol,
+                name=info.get("longName") or info.get("shortName") or symbol,
+                currency=info.get("currency") or "",
+                exchange=ex.code,
+                exchange_name=info.get("fullExchangeName") or ex.name,
+                quote_type=info.get("quoteType") or "EQUITY",
+                price=price,
+                prev_close=_num(info.get("regularMarketPreviousClose") or info.get("previousClose")),
+                open=_num(info.get("regularMarketOpen")),
+                high=_num(info.get("regularMarketDayHigh")),
+                low=_num(info.get("regularMarketDayLow")),
+                volume=_num(info.get("regularMarketVolume")),
+                ts=_num(info.get("regularMarketTime")),
+                market_cap=_num(info.get("marketCap")),
+                pe=_num(info.get("trailingPE")),
+                dividend_yield=dy,
+                high_52w=_num(info.get("fiftyTwoWeekHigh")),
+                low_52w=_num(info.get("fiftyTwoWeekLow")),
+                avg_volume=_num(info.get("averageDailyVolume3Month") or info.get("averageVolume")),
+            )
+
+        try:
+            q = await self._run(run)
+        except Exception as e:  # ticker inconnu, réseau…
+            log.warning("quote %s: %s", symbol, e)
+            return None
+        if q:
+            self._cache.set(("quote", symbol), q)
+        return q
+
+    # --- Historique ----------------------------------------------------------
+    async def history(self, symbol: str, period: str) -> History:
+        period = period.upper()
+        yf_period, interval, step = YF_PERIODS[period]
+        key = ("history", symbol, period)
+        cached = self._cache.get(key, HISTORY_TTL.get(period, DEFAULT_HISTORY_TTL))
+        if cached is not None:
+            return cached
+
+        def run() -> History:
+            t = yf.Ticker(symbol)
+            df = t.history(period=yf_period, interval=interval, auto_adjust=False, prepost=False)
+            bars = []
+            for ts, row in df.iterrows():
+                c = _num(row.get("Close"))
+                if c is None:
+                    continue
+                bars.append(Bar(
+                    time=int(ts.timestamp()),
+                    open=_num(row.get("Open")) or c,
+                    high=_num(row.get("High")) or c,
+                    low=_num(row.get("Low")) or c,
+                    close=c,
+                    volume=_num(row.get("Volume")) or 0,
+                ))
+            prev_close = None
+            if period in ("1D", "5D"):
+                try:
+                    prev_close = _num(t.fast_info.regular_market_previous_close)
+                except Exception:
+                    prev_close = None
+            return History(symbol=symbol, period=period, interval_s=step, prev_close=prev_close, bars=bars)
+
+        h = await self._run(run)
+        self._cache.set(key, h)
+        return h
+
+    async def intraday(self, symbols: list[str]) -> dict[str, list[tuple[int, float]]]:
+        out: dict[str, list[tuple[int, float]]] = {}
+        missing = []
+        for s in symbols:
+            c = self._cache.get(("intraday", s), 180)
+            if c is None:
+                missing.append(s)
+            else:
+                out[s] = c
+        if missing:
+            def run() -> dict[str, list[tuple[int, float]]]:
+                df = yf.download(missing, period="1d", interval="5m", group_by="ticker", progress=False,
+                                 auto_adjust=False, threads=True, multi_level_index=True)
+                res: dict[str, list[tuple[int, float]]] = {}
+                for s in missing:
+                    try:
+                        col = df[s]["Close"]
+                    except KeyError:
+                        res[s] = []
+                        continue
+                    res[s] = [(int(ts.timestamp()), float(v)) for ts, v in col.dropna().items()]
+                return res
+
+            try:
+                fetched = await self._run(run)
+            except Exception as e:
+                log.warning("intraday %s: %s", missing, e)
+                fetched = {s: [] for s in missing}
+            for s, pts in fetched.items():
+                self._cache.set(("intraday", s), pts)
+                out[s] = pts
+        return out
+
+    async def news(self, symbol: str) -> list[NewsItem]:
+        cached = self._cache.get(("news", symbol), 600)
+        if cached is not None:
+            return cached
+
+        def run() -> list[NewsItem]:
+            items = yf.Search(symbol, max_results=0, news_count=10).news or []
+            out = []
+            for n in items:
+                url = n.get("link")
+                if not url:
+                    continue
+                out.append(NewsItem(title=n.get("title", ""), source=n.get("publisher", ""), url=url,
+                                    ts=_num(n.get("providerPublishTime"))))
+            return out
+
+        try:
+            res = await self._run(run)
+        except Exception as e:
+            log.warning("news %s: %s", symbol, e)
+            res = []
+        self._cache.set(("news", symbol), res)
+        return res
+
+    # --- Temps réel ----------------------------------------------------------
+    async def set_symbols(self, symbols: set[str]) -> None:
+        added = symbols - self._symbols
+        removed = self._symbols - symbols
+        self._symbols = set(symbols)
+        ws = self._ws
+        if ws is None:
+            return
+        try:
+            if added:
+                await ws.send(json.dumps({"subscribe": sorted(added)}))
+            if removed:
+                await ws.send(json.dumps({"unsubscribe": sorted(removed)}))
+        except Exception as e:
+            log.info("set_symbols: %s (sera renvoyé à la reconnexion)", e)
+
+    async def stream(self, on_tick: TickHandler) -> None:
+        backoff = 1.0
+        while True:
+            try:
+                async with websockets.connect(STREAM_URL, ping_interval=20, open_timeout=15) as ws:
+                    self._ws = ws
+                    backoff = 1.0
+                    log.info("Flux Yahoo connecté (%d symboles)", len(self._symbols))
+                    if self._symbols:
+                        await ws.send(json.dumps({"subscribe": sorted(self._symbols)}))
+                    heartbeat = asyncio.create_task(self._heartbeat(ws))
+                    try:
+                        async for raw in ws:
+                            await self._handle(raw, on_tick)
+                    finally:
+                        heartbeat.cancel()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.warning("Flux Yahoo interrompu : %s — reconnexion dans %.0fs", e, backoff)
+            self._ws = None
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 60)
+
+    async def _heartbeat(self, ws: Any) -> None:
+        # Yahoo coupe les abonnements inactifs : on les renouvelle régulièrement.
+        while True:
+            await asyncio.sleep(HEARTBEAT_S)
+            if self._symbols:
+                await ws.send(json.dumps({"subscribe": sorted(self._symbols)}))
+
+    async def _handle(self, raw: str | bytes, on_tick: TickHandler) -> None:
+        try:
+            msg = json.loads(raw)
+            data = self._decoder._decode_message(msg.get("message", ""))
+        except Exception:
+            return
+        symbol = data.get("id")
+        price = _num(data.get("price"))
+        if not symbol or price is None or symbol not in self._symbols:
+            return
+        # On ne garde que la séance régulière (1) : pré-marché / après-clôture sont ignorés en V1.
+        if data.get("market_hours") not in (None, 1):
+            return
+        ts = (_num(data.get("time")) or time.time() * 1000) / 1000
+        await on_tick(Tick(symbol=symbol, price=price, ts=ts, day_volume=_num(data.get("day_volume"))))

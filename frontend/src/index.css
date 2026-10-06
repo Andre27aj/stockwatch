@@ -1,0 +1,296 @@
+@import 'tailwindcss';
+
+/* ---------- Tokens StockWatch (cf. STOCKWATCH_DESIGN.md) ---------- */
+:root,
+[data-theme='dark'] {
+  --bg-000: #0b0d10;
+  --bg-100: #12151a;
+  --bg-200: #1a1e25;
+  --bg-300: #232833;
+  --line: #2a303b;
+  --line-strong: #5c667a;
+  --ink: #e8ecf1;
+  --ink-muted: #9aa3b2;
+  --ink-faint: #7c8596;
+  --accent: #f5b83d;
+  --on-accent: #1a1200;
+  --accent-ink: #f5b83d;
+  --accent-soft: #f5b83d24;
+  --up: #34d399;
+  --up-soft: #34d39922;
+  --down: #ff6b6b;
+  --down-soft: #ff6b6b22;
+  --live: #34d399;
+  --focus: #8ab4ff;
+  --overlay: #000000a6;
+  --shadow-pop: 0 8px 24px #00000066, 0 0 0 1px var(--line);
+  --shadow-modal: 0 24px 64px #000000a0, 0 0 0 1px var(--line);
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --bg-000: #f5f6f8;
+  --bg-100: #ffffff;
+  --bg-200: #eef0f3;
+  --bg-300: #e3e6eb;
+  --line: #dde1e7;
+  --line-strong: #78818f;
+  --ink: #0e1116;
+  --ink-muted: #4a5361;
+  --ink-faint: #646d7c;
+  --accent: #f2a900;
+  --on-accent: #1a1200;
+  --accent-ink: #a86f00;
+  --accent-soft: #f2a9002e;
+  --up: #037046;
+  --up-soft: #0370461a;
+  --down: #c42727;
+  --down-soft: #c427271a;
+  --live: #037046;
+  --focus: #1f5fd6;
+  --overlay: #0e111666;
+  --shadow-pop: 0 8px 24px #0e111622, 0 0 0 1px var(--line);
+  --shadow-modal: 0 24px 64px #0e111633, 0 0 0 1px var(--line);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme='system'] {
+    --bg-000: #f5f6f8;
+    --bg-100: #ffffff;
+    --bg-200: #eef0f3;
+    --bg-300: #e3e6eb;
+    --line: #dde1e7;
+    --line-strong: #78818f;
+    --ink: #0e1116;
+    --ink-muted: #4a5361;
+    --ink-faint: #646d7c;
+    --accent: #f2a900;
+    --on-accent: #1a1200;
+    --accent-ink: #a86f00;
+    --accent-soft: #f2a9002e;
+    --up: #037046;
+    --up-soft: #0370461a;
+    --down: #c42727;
+    --down-soft: #c427271a;
+    --live: #037046;
+    --focus: #1f5fd6;
+    --overlay: #0e111666;
+    --shadow-pop: 0 8px 24px #0e111622, 0 0 0 1px var(--line);
+    --shadow-modal: 0 24px 64px #0e111633, 0 0 0 1px var(--line);
+    color-scheme: light;
+  }
+}
+
+@theme inline {
+  --color-bg-000: var(--bg-000);
+  --color-bg-100: var(--bg-100);
+  --color-bg-200: var(--bg-200);
+  --color-bg-300: var(--bg-300);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --color-live: var(--live);
+  --color-focus: var(--focus);
+  --color-overlay: var(--overlay);
+
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --shadow-pop: var(--shadow-pop);
+  --shadow-modal: var(--shadow-modal);
+}
+
+/* ---------- Typographie ---------- */
+@utility price-xl {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@utility price-lg {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@utility num-md {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@utility num-sm {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@utility num-xs {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+@utility text-title {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+}
+@utility text-heading {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+@utility text-body {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+@utility text-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+@utility overline {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* ---------- Base ---------- */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg-000);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--accent-soft);
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+/* ---------- Mouvement ---------- */
+@keyframes flash-up {
+  from {
+    background-color: var(--up-soft);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes flash-down {
+  from {
+    background-color: var(--down-soft);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.flash-up {
+  animation: flash-up 700ms ease-out;
+}
+.flash-down {
+  animation: flash-down 700ms ease-out;
+}
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 60%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.live-dot {
+  animation: live-pulse 1.6s infinite;
+}
+@keyframes shimmer {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton {
+  background: var(--bg-200);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.anim-sheet {
+  animation: sheet-in 150ms ease-out;
+}
+.anim-fade {
+  animation: fade-in 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}

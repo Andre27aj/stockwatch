@@ -1,0 +1,5 @@
+# Certificat HTTPS Let's Encrypt automatique pour $DOMAIN (WebSocket géré nativement).
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy app:8000
+}

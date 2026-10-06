@@ -1,0 +1,23 @@
+[project]
+name = "stockwatch-backend"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.142.2",
+    "holidays>=0.106",
+    "httpx>=0.28.1",
+    "itsdangerous>=2.2.0",
+    "pydantic-settings>=2.15.0",
+    "python-dateutil>=2.9.0.post0",
+    "pywebpush>=2.5.0",
+    "tzdata>=2026.5",
+    "uvicorn[standard]>=0.54.0",
+    "yfinance>=1.7.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+]

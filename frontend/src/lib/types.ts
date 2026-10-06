@@ -1,0 +1,225 @@
+export type MarketState = 'open' | 'pre' | 'post' | 'closed'
+export type Freshness = 'live' | 'delayed' | 'closed'
+export type Period = '1D' | '5D' | '1M' | '6M' | 'YTD' | '1Y' | '5Y' | 'MAX'
+export type Channel = 'push' | 'ntfy' | 'discord'
+export type AlertType = 'price' | 'day_change' | 'steps'
+export type Frequency = 'once' | 'cooldown' | 'daily'
+
+export interface MarketInfo {
+  status: MarketState
+  next_open: string | null
+  next_close: string | null
+}
+
+export interface Quote {
+  symbol: string
+  name: string
+  currency: string
+  exchange: string
+  exchange_name: string
+  quote_type: string
+  price: number | null
+  prev_close: number | null
+  open: number | null
+  high: number | null
+  low: number | null
+  volume: number | null
+  ts: number | null
+  market_cap: number | null
+  pe: number | null
+  dividend_yield: number | null
+  high_52w: number | null
+  low_52w: number | null
+  avg_volume: number | null
+  change: number | null
+  change_pct: number | null
+  market: MarketInfo
+  freshness: Freshness
+}
+
+export interface Bar {
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
+export interface History {
+  symbol: string
+  period: Period
+  interval_s: number
+  prev_close: number | null
+  bars: Bar[]
+}
+
+export interface SearchResult {
+  symbol: string
+  name: string
+  exchange_name: string
+  type: string
+}
+
+export interface NewsItem {
+  title: string
+  source: string
+  url: string
+  ts: number | null
+}
+
+export interface Market extends MarketInfo {
+  code: string
+  name: string
+  tz: string
+  open: string
+  close: string
+}
+
+export interface AlertParams {
+  direction?: 'above' | 'below' | 'up' | 'down'
+  price?: number
+  pct?: number
+  step?: number
+}
+
+export interface Alert {
+  id: number
+  ticker: string
+  name: string
+  type: AlertType
+  params: AlertParams
+  channels: Channel[]
+  frequency: Frequency
+  cooldown_min: number
+  active_hours: 'market' | 'always'
+  note: string
+  enabled: boolean
+  last_triggered_at: number | null
+  created_at: number
+  rule: string
+}
+
+export type AlertInput = Pick<
+  Alert,
+  'ticker' | 'type' | 'params' | 'channels' | 'frequency' | 'cooldown_min' | 'active_hours' | 'note'
+> & { enabled?: boolean }
+
+export interface AlertEvent {
+  id: number
+  alert_id: number | null
+  ticker: string
+  type: AlertType
+  triggered_at: number
+  price: number
+  payload: {
+    title: string
+    body: string
+    rule: string
+    name: string
+    currency: string
+    change_pct: number | null
+    direction: string | null
+    note: string
+    silenced?: boolean
+  }
+  delivered_channels: Channel[]
+  read: boolean
+}
+
+export interface Settings {
+  theme: 'dark' | 'light' | 'system'
+  timezone: string
+  language: string
+  dnd: { enabled: boolean; start: string; end: string }
+  push: { enabled: boolean }
+  ntfy: { enabled: boolean; server: string; topic: string; token: string }
+  discord: { enabled: boolean; webhook_url: string }
+  default_channels: Channel[]
+  ai: AiSettings
+  onboarded: boolean
+}
+
+export interface AppConfig {
+  auth_required: boolean
+  vapid_public_key: string
+  provider: string
+}
+
+export interface Indicators {
+  enough_data: boolean
+  price: number
+  sma20: number | null
+  sma50: number | null
+  sma200: number | null
+  dist_sma50: number | null
+  dist_sma200: number | null
+  trend: string
+  rsi14: number | null
+  vol20: number | null
+  vol1y: number | null
+  perf_1w: number | null
+  perf_1m: number | null
+  perf_3m: number | null
+  perf_1y: number | null
+  perf_ytd: number | null
+  high_52w: number
+  low_52w: number
+  from_high_52w: number
+  max_drawdown_1y: number | null
+  volume_ratio: number | null
+}
+
+export interface ConeLevels {
+  p05: number
+  p16: number
+  p50: number
+  p84: number
+  p95: number
+}
+
+export interface BacktestModel {
+  label: string
+  hit_rate: number | null
+  samples: number
+  prediction: 'hausse' | 'baisse' | null
+}
+
+export interface Quant {
+  indicators: Indicators
+  cone: { price: number; sigma_daily: number; horizons: Record<string, ConeLevels> } | null
+  backtest: { horizon_days: number; years: number; up_share: number | null; models: Record<string, BacktestModel> } | null
+  data_points: number
+}
+
+export interface AnalystReport {
+  label: string
+  text: string
+  model: string
+  seconds: number
+}
+
+export interface AnalysisRecord {
+  id: number
+  ticker: string
+  created_at: number
+  trigger: 'manual' | 'nightly'
+  quant: Quant
+  reports: Record<string, AnalystReport>
+  error: string | null
+}
+
+export interface AnalysisStatus {
+  state: 'queued' | 'running' | 'done' | 'partial' | 'error'
+  step?: string | null
+  error?: string | null
+}
+
+export interface AiSettings {
+  enabled: boolean
+  url: string
+  model: string
+  models: Record<'technical' | 'fundamental' | 'news' | 'contrarian' | 'synthesis', string>
+  nightly: boolean
+  nightly_time: string
+}

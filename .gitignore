@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+backend/data/
+.env
+*.db
+deploy/.env
+deploy/data/
+.DS_Store
+graphify-out/
+*.zip
+*.pem
