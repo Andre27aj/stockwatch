@@ -87,11 +87,9 @@ ROLES: dict[str, dict[str, str]] = {
     "synthesis": {
         "label": "Synthèse",
         "system": "Tu rédiges la synthèse finale d'une équipe d'analyse boursière, pour un particulier. "
-                  "Structure exactement en 5 parties avec ces titres en gras : **Consensus**, **Divergences**, "
-                  "**Risques**, **Scénarios théoriques à 1 mois**, **Signal**. Pour les scénarios, reprends uniquement "
-                  "les fourchettes du cône de probabilité fourni (bas, central, haut). Pour le signal, reprends le "
-                  "signal calculé (achat, neutre ou vente), ce qui le motive, et compare honnêtement son bilan à "
-                  "celui de garder l'action. 230 mots maximum.\n" + RULES.replace("en 4 à 6 puces courtes, 120 mots maximum, sans titre ni introduction", "de façon concise"),
+"Structure exactement en 3 parties avec ces titres en gras : **Consensus**, **Divergences**, "
+                  "**Risques**. Ne parle ni de scénarios chiffrés ni du signal : ces parties sont ajoutées "
+                  "automatiquement après ton texte. 170 mots maximum.\n" + RULES.replace("en 4 à 6 puces courtes, 120 mots maximum, sans titre ni introduction", "de façon concise"),
     },
 }
 ANALYST_ORDER = ("technical", "fundamental", "news", "contrarian", "synthesis")
@@ -213,3 +211,39 @@ def synthesis_data(name: str, symbol: str, currency: str, reports: dict[str, str
                      + "\n".join(lines)
                      + f"\n(Sur la période, le titre a monté {_n(bt['up_share'], 0, ' %')} du temps sur ce même horizon.)")
     return "\n\n".join(parts)
+
+
+def fixed_sections(currency: str, cone: dict | None, sig: dict | None) -> str:
+    """Parties chiffrées de la synthèse, rédigées par le code (un petit modèle les déformait)."""
+    out = []
+    if cone:
+        h = cone["horizons"]["21"]
+        out.append(
+            "**Scénarios théoriques à 1 mois**\n"
+            f"- Si la volatilité d'un an se maintient, le cours a environ 68 % de chances de finir entre "
+            f"{fmt.price(h['p16'], currency)} et {fmt.price(h['p84'], currency)} "
+            f"(cours actuel {fmt.price(cone['price'], currency)}).\n"
+            f"- Et environ 90 % de chances entre {fmt.price(h['p05'], currency)} et {fmt.price(h['p95'], currency)}.\n"
+            "- C'est une mesure du risque, pas une prévision de direction.")
+    if sig:
+        b = sig["backtest"]
+        mots = {"achat": "ACHAT", "neutre": "NEUTRE", "vente": "VENTE"}
+        motifs = sorted(sig["components"], key=lambda c: abs(c["value"] * c["weight"]), reverse=True)
+        sens = lambda v: "favorable" if v > 0.05 else "défavorable" if v < -0.05 else "neutre"  # noqa: E731
+        noms = {"trend": "tendance", "momentum": "élan sur 3 mois", "rsi": "RSI"}
+        detail = ", ".join(f"{noms.get(c['key'], c['key'])} {sens(c['value'])}" for c in motifs)
+        if b["strategy_return"] > b["buyhold_return"]:
+            bilan = (f"suivre ce signal a rapporté {_p(b['strategy_return'])}, mieux que garder l'action "
+                     f"({_p(b['buyhold_return'])})")
+        else:
+            bilan = (f"garder l'action a rapporté {_p(b['buyhold_return'])}, mieux que suivre ce signal "
+                     f"({_p(b['strategy_return'])})")
+        risque = ("avec une pire baisse plus limitée" if b["strategy_max_drawdown"] > b["buyhold_max_drawdown"]
+                  else "sans limiter les baisses")
+        out.append(
+            "**Signal**\n"
+            f"- Signal du jour : {mots[sig['label']]} ({sig['strength']}), score {fmt.num(sig['score'], 2)} sur une échelle de −1 à +1.\n"
+            f"- Motifs : {detail}.\n"
+            f"- Sur {fmt.num(b['years'], 1)} ans, {bilan}, {risque} pour le signal "
+            f"({_p(b['strategy_max_drawdown'])} contre {_p(b['buyhold_max_drawdown'])}).")
+    return "\n\n".join(out)

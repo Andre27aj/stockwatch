@@ -103,6 +103,9 @@ class AnalysisService:
                         inputs[role] = llm.synthesis_data(name, symbol, cur, texts, qd["cone"], qd["backtest"], qd.get("signal"))
                     model = (ai.get("models") or {}).get(role) or ai.get("model")
                     text, secs = await client.chat(model, llm.ROLES[role]["system"], inputs[role])
+                    if role == "synthesis":
+                        fixed = llm.fixed_sections(cur, qd["cone"], qd.get("signal"))
+                        text = f"{text}\n\n{fixed}" if fixed else text
                     texts[role] = text
                     reports[role] = {"label": llm.ROLES[role]["label"], "text": text, "model": model, "seconds": round(secs, 1)}
             except llm.OllamaError as e:
