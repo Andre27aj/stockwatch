@@ -92,7 +92,7 @@ export const api = {
   revokeAll: () => request<{ token: string }>('POST', '/auth/revoke-all'),
 
   portfolio: () => request<Portfolio>('GET', '/portfolio'),
-  setPosition: (symbol: string, p: { quantity: number; cost_price: number; note?: string }) => request<Portfolio>('PUT', `/portfolio/${q(symbol)}`, p),
+  setPosition: (symbol: string, p: { quantity: number; cost_price: number; note?: string; isin?: string }) => request<Portfolio>('PUT', `/portfolio/${q(symbol)}`, p),
   deletePosition: (symbol: string) => request<Portfolio>('DELETE', `/portfolio/${q(symbol)}`),
 
   system: () => request<SystemStatus>('GET', '/system'),

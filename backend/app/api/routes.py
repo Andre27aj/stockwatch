@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any, Literal
 
@@ -12,6 +13,7 @@ from ..alerts import messages
 from ..alerts.service import event_out
 from .. import portfolio
 from ..core import Core
+from ..market.lsx import LSError
 from ..db import USER_ID, dumps
 from ..market.hours import EXCHANGES, market_status
 from ..market.provider import PERIODS
@@ -462,34 +464,47 @@ def push_unsubscribe(sub: PushSub, c: Core = Depends(core)) -> dict:
 # --- Portefeuille -------------------------------------------------------------------------------
 @authed.get("/portfolio")
 async def get_portfolio(c: Core = Depends(core)) -> dict:
-    return portfolio.summary(c.db, c.market.quotes)
+    return portfolio.summary(c.db, c.market.quotes, c.ls)
 
 
 class PositionIn(BaseModel):
     quantity: float = Field(gt=0)
     cost_price: float = Field(gt=0)
     note: str = Field("", max_length=300)
+    # ISIN facultatif : permet de valoriser la position au prix LS Exchange (celui de Trade Republic).
+    isin: str = Field("", max_length=12)
 
 
 @authed.put("/portfolio/{symbol}")
 async def set_position(symbol: str, body: PositionIn, c: Core = Depends(core)) -> dict:
     sym = symbol.upper()
     await _snapshot_or_404(c, sym)
+    isin = body.isin.strip().upper()
+    ls_id = None
+    if isin:
+        if not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}[0-9]", isin):
+            raise HTTPException(422, f"ISIN invalide : {isin}")
+        try:
+            ls_id = (await c.ls.client.find(isin))["instrument_id"]
+        except LSError as e:
+            raise HTTPException(404, str(e)) from e
     c.db.execute(
-        """INSERT INTO positions (ticker, user_id, quantity, cost_price, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        """INSERT INTO positions (ticker, user_id, quantity, cost_price, note, updated_at, isin, ls_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(ticker) DO UPDATE SET quantity = excluded.quantity, cost_price = excluded.cost_price,
-           note = excluded.note, updated_at = excluded.updated_at""",
-        (sym, USER_ID, body.quantity, body.cost_price, body.note, time.time()),
+           note = excluded.note, updated_at = excluded.updated_at, isin = excluded.isin, ls_id = excluded.ls_id""",
+        (sym, USER_ID, body.quantity, body.cost_price, body.note, time.time(), isin, ls_id),
     )
     await c.sync_symbols()
-    return portfolio.summary(c.db, c.market.quotes)
+    await c.ls.refresh(portfolio.positions(c.db), force=True)
+    return portfolio.summary(c.db, c.market.quotes, c.ls)
 
 
 @authed.delete("/portfolio/{symbol}")
 async def delete_position(symbol: str, c: Core = Depends(core)) -> dict:
     c.db.execute("DELETE FROM positions WHERE ticker = ? AND user_id = ?", (symbol.upper(), USER_ID))
     await c.sync_symbols()
-    return portfolio.summary(c.db, c.market.quotes)
+    return portfolio.summary(c.db, c.market.quotes, c.ls)
 
 
 # --- Analyse -----------------------------------------------------------------------------------
@@ -584,7 +599,7 @@ def export(c: Core = Depends(core)) -> dict:
         "exported_at": time.time(),
         "watchlist": c.watchlist_tickers(),
         "alerts": [{k: (bool(a[k]) if k == "enabled" else a[k]) for k in ALERT_FIELDS} for a in alerts],
-        "positions": [{k: p[k] for k in ("ticker", "quantity", "cost_price", "note")} for p in portfolio.positions(c.db)],
+        "positions": [{k: p[k] for k in ("ticker", "quantity", "cost_price", "note", "isin")} for p in portfolio.positions(c.db)],
     }
 
 

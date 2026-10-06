@@ -113,3 +113,16 @@ def test_signal_uses_only_past_data():
     # À chaque date, le signal calculé avec tout l'historique = celui calculé en coupant au jour même.
     for t in (250, 400, 650):
         assert comps(closes, t) == comps(closes[: t + 1], t)
+
+
+def test_ls_prev_close_and_hours():
+    from app.market.lsx import is_trading, parse_prev_close
+
+    assert parse_prev_close({"plotlines": [{"label": "Vortag 213,400"}]}) == 213.4
+    assert parse_prev_close({"plotlines": [{"label": "Vortag 1.234,50"}]}) == 1234.5
+    assert parse_prev_close({"plotlines": [{"label": "Vortag", "value": 99.5}]}) == 99.5
+    assert parse_prev_close({}) is None
+    berlin = ZoneInfo("Europe/Berlin")
+    assert is_trading(datetime(2026, 10, 6, 22, 30, tzinfo=berlin))
+    assert not is_trading(datetime(2026, 10, 6, 23, 5, tzinfo=berlin))
+    assert not is_trading(datetime(2026, 10, 10, 12, 0, tzinfo=berlin))  # samedi

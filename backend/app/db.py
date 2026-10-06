@@ -99,7 +99,16 @@ class Database:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            self._migrate()
             self._bootstrap()
+
+    def _migrate(self) -> None:
+        """Colonnes ajoutées après coup (les bases existantes n'ont que l'ancien schéma)."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(positions)").fetchall()}
+        if "isin" not in cols:
+            self.conn.execute("ALTER TABLE positions ADD COLUMN isin TEXT NOT NULL DEFAULT ''")
+        if "ls_id" not in cols:
+            self.conn.execute("ALTER TABLE positions ADD COLUMN ls_id INTEGER")
 
     def _bootstrap(self) -> None:
         if not self.one("SELECT id FROM users WHERE id = ?", (USER_ID,)):

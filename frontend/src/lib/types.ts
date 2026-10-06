@@ -264,6 +264,10 @@ export interface AiSettings {
 
 export interface Position {
   ticker: string
+  isin: string
+  ls_id: number | null
+  price_source: 'ls' | 'yahoo'
+  ls_error: string | null
   name: string
   quantity: number
   cost_price: number

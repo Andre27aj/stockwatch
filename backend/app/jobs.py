@@ -49,7 +49,7 @@ class Jobs:
     async def _loop(self) -> None:
         await asyncio.sleep(30)  # laisse le flux démarrer
         while True:
-            for job in (self.check_stream, self.heartbeat, self.daily_backup, self.daily_recap):
+            for job in (self.refresh_ls, self.check_stream, self.heartbeat, self.daily_backup, self.daily_recap):
                 try:
                     await job()
                 except Exception:
@@ -65,6 +65,9 @@ class Jobs:
             return []
         url = f"{self.c.settings.public_url.rstrip('/')}{path}"
         return await self.c.notifier.dispatch(channels, Message(title=title, body=body, url=url, tag="system"), settings)
+
+    async def refresh_ls(self) -> None:
+        await self.c.ls.refresh(portfolio.positions(self.c.db))
 
     # --- surveillance du flux de prix ----------------------------------------------------------------
     async def check_stream(self) -> None:
@@ -160,7 +163,7 @@ class Jobs:
         n_alerts = self.c.db.one("SELECT COUNT(*) AS n FROM alert_events WHERE triggered_at >= ?", (since,))["n"]
         if n_alerts:
             lines.append(f"{n_alerts} alerte{'s' if n_alerts > 1 else ''} déclenchée{'s' if n_alerts > 1 else ''} aujourd'hui.")
-        pf = portfolio.summary(self.c.db, quotes)
+        pf = portfolio.summary(self.c.db, quotes, self.c.ls)
         if pf["positions"] and pf["total"]["value"]:
             t = pf["total"]
             lines.append(f"Portefeuille : {fmt.price(t['value'], 'EUR')} ({fmt.signed_pct(t['day_pct'] or 0)} aujourd'hui, "

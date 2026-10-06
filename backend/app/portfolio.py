@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .db import USER_ID, Database
+from .market.lsx import LSPrices
 from .market.provider import Quote
 
 BASE_CURRENCY = "EUR"
@@ -25,24 +26,35 @@ def to_eur(amount: float, currency: str, quotes: dict[str, Quote]) -> float | No
 
 
 def positions(db: Database) -> list[dict]:
-    return db.all("SELECT ticker, quantity, cost_price, note, updated_at FROM positions WHERE user_id = ? ORDER BY ticker", (USER_ID,))
+    return db.all("SELECT ticker, quantity, cost_price, note, updated_at, isin, ls_id FROM positions "
+                  "WHERE user_id = ? ORDER BY ticker", (USER_ID,))
 
 
-def summary(db: Database, quotes: dict[str, Quote]) -> dict:
-    """Valeur, gains du jour et gains totaux, par ligne et au total (en euros)."""
+def summary(db: Database, quotes: dict[str, Quote], ls_prices: LSPrices | None = None) -> dict:
+    """Valeur, gains du jour et gains totaux, par ligne et au total (en euros).
+
+    Prix LS Exchange (celui de Trade Republic) quand la position a un ISIN et que LS répond,
+    sinon prix Yahoo de la cotation suivie.
+    """
     rows, total = [], {"value": 0.0, "cost": 0.0, "day_pnl": 0.0, "complete": True}
     for p in positions(db):
         q = quotes.get(p["ticker"])
         cur = q.currency if q else ""
         price = q.price if q else None
-        row = {**p, "currency": cur, "name": q.name if q else p["ticker"], "price": price}
+        prev = q.prev_close if q else None
+        source = "yahoo"
+        ls = ls_prices.get(p["ticker"]) if ls_prices and p.get("ls_id") else None
+        if ls and cur == "EUR":
+            price, prev, source = ls["price"], ls["prev_close"] or prev, "ls"
+        row = {**p, "currency": cur, "name": q.name if q else p["ticker"], "price": price, "price_source": source,
+               "ls_error": ls_prices.errors.get(p["ticker"]) if ls_prices else None}
         if price is None:
             total["complete"] = False
             rows.append(row)
             continue
         value = price * p["quantity"]
         cost = p["cost_price"] * p["quantity"]
-        day = (price - q.prev_close) * p["quantity"] if q.prev_close else 0.0
+        day = (price - prev) * p["quantity"] if prev else 0.0
         row.update(value=value, pnl=value - cost, pnl_pct=(value / cost - 1) * 100 if cost else None, day_pnl=day)
         v_eur, c_eur, d_eur = to_eur(value, cur, quotes), to_eur(cost, cur, quotes), to_eur(day, cur, quotes)
         row.update(value_eur=v_eur)

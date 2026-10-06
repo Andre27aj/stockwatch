@@ -10,6 +10,7 @@ from .alerts.service import AlertService
 from . import portfolio
 from .auth import Auth
 from .jobs import Jobs
+from .market.lsx import LSPrices
 from .analysis.service import AnalysisService
 from .config import Settings
 from .db import USER_ID, Database
@@ -82,6 +83,7 @@ class Core:
         self.alerts = AlertService(self.db, self.notifier, settings.public_url)
         self.hub = Hub(self.market)
         self.analysis = AnalysisService(self.db, self.market)
+        self.ls = LSPrices()
         self.jobs = Jobs(self)
         self.market.add_listener(self.alerts.on_quote)
         self.market.add_listener(self.hub.on_quote)
@@ -100,6 +102,7 @@ class Core:
         await self.jobs.stop()
         await self.market.stop()
         await self.notifier.close()
+        await self.ls.client.close()
 
     # --- symboles suivis en permanence -----------------------------------------
     def watchlist_tickers(self) -> list[str]:

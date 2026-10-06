@@ -83,7 +83,14 @@ function PortfolioBody({ pf }: { pf: Portfolio }) {
           </li>
         ))}
       </ul>
-      <p className="text-label font-normal text-ink-faint">Totaux convertis en euros au cours de change actuel. Les barres montrent le poids de chaque ligne.</p>
+      <p className="text-label font-normal text-ink-faint">
+        {pf.positions.every((p) => p.price_source === 'ls')
+          ? 'Valorisé au prix LS Exchange, comme dans Trade Republic.'
+          : pf.positions.some((p) => p.price_source === 'ls')
+            ? 'Lignes avec ISIN valorisées au prix LS Exchange (Trade Republic), les autres au prix Yahoo.'
+            : 'Valorisé au prix Yahoo, converti en euros au cours de change actuel.'}{' '}
+        Les barres montrent le poids de chaque ligne.
+      </p>
     </div>
   )
 }
@@ -96,6 +103,7 @@ export function PositionCard({ symbol, quote }: { symbol: string; quote: Quote |
   const [editing, setEditing] = useState(false)
   const [qty, setQty] = useState('')
   const [cost, setCost] = useState('')
+  const [isin, setIsin] = useState('')
   const [error, setError] = useState<string | null>(null)
   const cur = quote?.currency ?? pos?.currency ?? ''
 
@@ -104,7 +112,7 @@ export function PositionCard({ symbol, quote }: { symbol: string; quote: Quote |
       const quantity = f.parseNumber(qty)
       const cost_price = f.parseNumber(cost)
       if (!quantity || quantity <= 0 || !cost_price || cost_price <= 0) throw new Error('Indique une quantité et un prix de revient positifs.')
-      return api.setPosition(symbol, { quantity, cost_price })
+      return api.setPosition(symbol, { quantity, cost_price, note: pos?.note ?? '', isin: isin.trim() })
     },
     onSuccess: (pf) => {
       qc.setQueryData(['portfolio'], pf)
@@ -120,6 +128,7 @@ export function PositionCard({ symbol, quote }: { symbol: string; quote: Quote |
 
   const startEdit = () => {
     setQty(pos ? String(pos.quantity).replace('.', ',') : '')
+    setIsin(pos?.isin ?? '')
     setCost(pos ? String(pos.cost_price).replace('.', ',') : quote?.price != null ? String(quote.price.toFixed(2)).replace('.', ',') : '')
     setEditing(true)
   }
@@ -154,6 +163,9 @@ export function PositionCard({ symbol, quote }: { symbol: string; quote: Quote |
               <input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} className={cx(inputClass, 'num-sm')} />
             </Field>
           </div>
+          <Field label="ISIN (facultatif)" hint="Pour valoriser la ligne au prix LS Exchange, comme Trade Republic. Ex. US67066G1040.">
+            <input value={isin} onChange={(e) => setIsin(e.target.value.toUpperCase())} maxLength={12} placeholder="US67066G1040" className={cx(inputClass, 'num-sm uppercase')} />
+          </Field>
           {error && <p className="text-label text-down">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
@@ -182,7 +194,17 @@ export function PositionCard({ symbol, quote }: { symbol: string; quote: Quote |
             </div>
           ))}
         </dl>
-      ) : (
+      ) : null}
+      {pos && !editing && (
+        <p className="mt-3 text-label font-normal text-ink-faint">
+          {pos.price_source === 'ls'
+            ? `Prix LS Exchange (bourse de Trade Republic) · ISIN ${pos.isin}`
+            : pos.isin
+              ? `Prix Yahoo : LS Exchange indisponible pour le moment${pos.ls_error ? ` (${pos.ls_error})` : ''}`
+              : 'Prix Yahoo. Ajoute l\'ISIN pour utiliser le prix LS Exchange de Trade Republic.'}
+        </p>
+      )}
+      {!pos && !editing && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-body text-ink-muted">Tu détiens ce titre ? Renseigne ta position pour suivre tes gains.</p>
           <Button variant="secondary" size="sm" onClick={startEdit}>
