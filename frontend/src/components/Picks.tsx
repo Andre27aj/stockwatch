@@ -34,8 +34,8 @@ export function PicksCard() {
     <Card className="p-4">
       <SectionTitle
         action={
-          <Button size="sm" variant="ghost" icon={Sparkles} loading={running} onClick={() => run.mutate()}>
-            {picks.length ? 'Relancer' : 'Lancer'}
+          <Button size="sm" variant="secondary" icon={Sparkles} loading={running} onClick={() => run.mutate()} className="shrink-0">
+            {running ? 'En cours' : picks.length ? 'Relancer' : 'Lancer'}
           </Button>
         }
       >
@@ -79,14 +79,15 @@ export function PicksCard() {
                     <Link to={`/stock/${encodeURIComponent(p.symbol)}`} className="num-sm text-ink hover:underline">
                       {p.symbol}
                     </Link>
-                    <span className="truncate text-label font-normal text-ink-muted">{p.name}</span>
                     {(p.theme_labels?.length ? p.theme_labels : [p.theme_label]).map((t) => (
                       <span key={t} className="rounded-sm bg-bg-200 px-1.5 py-0.5 text-label text-ink-muted">
                         {t}
                       </span>
                     ))}
                   </div>
-                  <p className="mt-1 text-body text-ink-muted">{p.reason}</p>
+                  {/* Nom sur sa propre ligne : dans une ligne flex-wrap, un texte « truncate » élargissait toute la carte. */}
+                  <div className="truncate text-label font-normal text-ink-muted">{p.name}</div>
+                  <p className="mt-1 break-words text-body text-ink-muted">{p.reason}</p>
                   <Estimates e={p.estimates} />
                   <p className="mt-1 num-xs text-ink-faint">
                     {f.price(p.price, p.currency)} à la sélection
@@ -137,7 +138,7 @@ function Scoreboard({ board }: { board: Record<string, { n: number; avg: number;
     <div className="mt-3 rounded-md border border-line p-3">
       <p className="mb-2 text-label text-ink-muted">Bilan des sélections passées (90 jours)</p>
       {rows.length ? (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           {rows.map(([h, b]) => (
             <div key={h}>
               <p className="text-label font-normal text-ink-faint">Après {HORIZON_LABEL[h] ?? `${h} j`}</p>

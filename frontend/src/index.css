@@ -185,6 +185,15 @@ body,
 #root {
   height: 100%;
 }
+/* Filet de sécurité : aucun élément ne doit pouvoir faire défiler la page sur le côté sur mobile.
+   « clip » (et non « hidden ») ne crée pas de conteneur de défilement : les en-têtes collants restent collants. */
+html,
+body {
+  overflow-x: clip;
+}
+main {
+  overflow-x: clip;
+}
 body {
   margin: 0;
   background: var(--bg-000);

@@ -232,7 +232,7 @@ class Screener:
         for i in range(0, len(symbols), 60):
             chunk = symbols[i:i + 60]
             df = yf.download(chunk, period="2y", interval="1d", group_by="ticker", progress=False,
-                             auto_adjust=True, threads=True, multi_level_index=True)
+                             auto_adjust=True, threads=True, multi_level_index=True, timeout=30)
             for s in chunk:
                 try:
                     sub = df[s].dropna(subset=["Close"])
@@ -250,6 +250,9 @@ class Screener:
             self.status = {"state": "running", "step": "candidats", "started_at": time.time()}
             try:
                 return await self._run(ai, trigger)
+            except asyncio.CancelledError:
+                self.status = {"state": "error", "error": "Sélection interrompue (bloquée trop longtemps).", "finished_at": time.time()}
+                raise
             except Exception as e:
                 log.exception("actions à surveiller")
                 self.status = {"state": "error", "error": str(e), "finished_at": time.time()}

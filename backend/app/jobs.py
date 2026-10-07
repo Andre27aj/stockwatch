@@ -72,7 +72,10 @@ class Jobs:
     def start_picks(self, trigger: str = "manual") -> bool:
         """Lance la sélection en arrière-plan (plusieurs minutes) ; False si elle tourne déjà."""
         if self._picks_task and not self._picks_task.done():
-            return False
+            started = self.c.screener.status.get("started_at") or 0
+            if time.time() - started < 15 * 60:
+                return False
+            self._picks_task.cancel()  # sélection bloquée depuis plus de 15 min : on repart de zéro
         self._picks_task = asyncio.create_task(self._run_picks(trigger), name="picks")
         return True
 

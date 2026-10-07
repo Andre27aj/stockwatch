@@ -315,7 +315,7 @@ export function Card({ className, children }: { className?: string; children: Re
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 mb-3">
-      <h2 className="text-heading">{children}</h2>
+      <h2 className="min-w-0 text-heading">{children}</h2>
       {action}
     </div>
   )
