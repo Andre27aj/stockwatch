@@ -58,7 +58,7 @@ export function Dashboard() {
       {/* Marchés */}
       <Card className="p-4">
         <SectionTitle>Marchés</SectionTitle>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {markets.data ? markets.data.map((m) => <MarketClock key={m.code} market={m} />) : Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-16" />)}
         </div>
       </Card>
@@ -81,7 +81,7 @@ export function Dashboard() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <MoversCard title="Top hausses" quotes={movers.up} loading={wl.isLoading} empty="Aucun titre en hausse aujourd'hui." />
           <MoversCard title="Top baisses" quotes={movers.down} loading={wl.isLoading} empty="Aucun titre en baisse aujourd'hui." />
         </div>

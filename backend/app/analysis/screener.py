@@ -136,14 +136,28 @@ def estimates(s: dict, f: dict | None = None) -> dict:
     return out
 
 
-def shortlist(scored: dict[str, dict], n: int = SHORTLIST) -> list[str]:
-    """Les meilleurs scores, avec au plus 3 titres par thème pour garder de la variété."""
-    out, per_theme = [], {}
+def shortlist(scored: dict[str, dict], n: int = SHORTLIST, extras: dict[str, dict] | None = None) -> list[str]:
+    """Les meilleurs scores, en gardant de la variété : 3 titres max par thème, 1 par activité, 2 par secteur."""
+    extras = extras or {}
+    out: list[str] = []
+    per_theme: dict[str, int] = {}
+    per_sector: dict[str, int] = {}
+    industries: set[str] = set()
     for sym, s in sorted(scored.items(), key=lambda kv: kv[1]["score"], reverse=True):
+        industry = (extras.get(sym) or {}).get("industry") or ""
+        sector = (extras.get(sym) or {}).get("sector") or ""
         if per_theme.get(s["theme"], 0) >= MAX_PER_THEME:
+            continue
+        if industry and industry in industries:
+            continue
+        if sector and per_sector.get(sector, 0) >= 2:
             continue
         out.append(sym)
         per_theme[s["theme"]] = per_theme.get(s["theme"], 0) + 1
+        if industry:
+            industries.add(industry)
+        if sector:
+            per_sector[sector] = per_sector.get(sector, 0) + 1
         if len(out) == n:
             break
     return out
@@ -272,7 +286,7 @@ class Screener:
         extras = {sym: q.model_dump() for sym, q in quotes.items()}
         self.status["step"] = "notation"
         scored = {sym: r for sym in quotes if (r := score_candidate(techs[sym], extras[sym]))}
-        short = shortlist(scored, SHORTLIST)
+        short = shortlist(scored, SHORTLIST, extras)
 
         picks: list[dict] = []
         source, model = "règles", None

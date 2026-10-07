@@ -73,3 +73,12 @@ def test_return_after_uses_trading_days_from_pick_day():
     assert sc._ret_after(bars, "2026-10-06", 100.0, 1) == 0.0  # clôture du jour de sélection
     assert sc._ret_after(bars, "2026-10-06", 100.0, 3) == pytest.approx(2.0)
     assert sc._ret_after(bars, "2026-10-06", 100.0, 9) is None
+
+
+def test_shortlist_one_per_industry():
+    scored = {"NLY": {"theme": "decote", "score": 0.9}, "AGNC": {"theme": "rebond", "score": 0.8},
+              "WDC": {"theme": "decote", "score": 0.7}}
+    extras = {"NLY": {"industry": "REIT - Mortgage", "sector": "Real Estate"},
+              "AGNC": {"industry": "REIT - Mortgage", "sector": "Real Estate"},
+              "WDC": {"industry": "Computer Hardware", "sector": "Technology"}}
+    assert sc.shortlist(scored, 5, extras) == ["NLY", "WDC"]

@@ -61,7 +61,7 @@ export function SettingsPage() {
           action={<Switch label="ntfy" checked={s.ntfy.enabled} onChange={(v) => set({ ntfy: { enabled: v } })} />}
         >
           {s.ntfy.enabled && (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Topic" hint="Choisis un nom difficile à deviner.">
                 <TextSetting value={s.ntfy.topic} placeholder="stockwatch-a8f3k2" onSave={(v) => set({ ntfy: { topic: v } })} />
               </Field>
@@ -390,7 +390,7 @@ function AiSettingsRows({ s, set }: { s: Settings; set: (p: Patch) => void }) {
             <ModelSelect value={ai.model} onChange={(v) => set({ ai: { model: v } })} />
           </Row>
           <Row title="Modèle par analyste" description="Facultatif : pour donner un modèle différent à un rôle.">
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {ANALYSTS.map(([k, label]) => (
                 <Field key={k} label={label}>
                   <ModelSelect allowDefault value={ai.models[k] ?? ''} onChange={(v) => set({ ai: { models: { [k]: v } } })} />
@@ -574,7 +574,7 @@ function SecurityRows() {
         }
       >
         <form
-          className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
           onSubmit={(e) => {
             e.preventDefault()
             setMsg(null)

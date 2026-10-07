@@ -33,7 +33,7 @@ export function AnalysisPanel({ symbol, currency }: { symbol: string; currency: 
 
   if (isLoading)
     return (
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Skeleton className="h-40" />
         <Skeleton className="h-40" />
       </div>
@@ -101,7 +101,7 @@ function SignalCard({ sig, symbol }: { sig: Signal; symbol: string }) {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <p className="mb-2 text-label text-ink-muted">Ce qui compose le signal</p>
           <ul className="flex flex-col gap-2">

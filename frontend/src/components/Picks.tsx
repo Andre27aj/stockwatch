@@ -138,7 +138,7 @@ function Scoreboard({ board }: { board: Record<string, { n: number; avg: number;
     <div className="mt-3 rounded-md border border-line p-3">
       <p className="mb-2 text-label text-ink-muted">Bilan des sélections passées (90 jours)</p>
       {rows.length ? (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {rows.map(([h, b]) => (
             <div key={h}>
               <p className="text-label font-normal text-ink-faint">Après {HORIZON_LABEL[h] ?? `${h} j`}</p>

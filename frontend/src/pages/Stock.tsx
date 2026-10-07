@@ -197,7 +197,7 @@ export function StockView({ symbol }: { symbol: string }) {
         <AnalysisPanel symbol={symbol} currency={quote?.currency ?? ''} />
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {/* Stats */}
         <Card className="p-4">
           <SectionTitle>Chiffres clés</SectionTitle>

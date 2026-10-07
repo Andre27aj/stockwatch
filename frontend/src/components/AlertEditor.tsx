@@ -196,7 +196,7 @@ function AlertForm({ target, onDone }: { target: EditorTarget; onDone: () => voi
         </p>
       )}
 
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <Field label="Fréquence">
           <div className="flex flex-wrap items-center gap-2">
             <Segmented
