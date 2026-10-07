@@ -104,3 +104,18 @@ def test_change_password_revokes_sessions_then_rate_limit(client):
     for _ in range(5):
         login(client, "mauvais")
     assert login(client, "nouveau-mot-de-passe").status_code == 429  # bloqué après 5 échecs
+
+
+def test_picks_rerun_starts_in_background(client, monkeypatch):
+    core = client.app.state.core
+    calls = []
+
+    async def fake_run(ai, trigger="auto"):
+        calls.append(trigger)
+        return []
+
+    monkeypatch.setattr(core.screener, "run", fake_run)
+    h = {"Authorization": f"Bearer {core.auth.issue_token()}"}  # le test précédent a bloqué les connexions
+    r = client.post("/api/picks/run", headers=h)
+    assert r.status_code == 200 and r.json()["started"] is True
+    assert client.get("/api/picks", headers=h).status_code == 200

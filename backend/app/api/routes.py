@@ -557,7 +557,9 @@ def get_picks(c: Core = Depends(core)) -> dict:
 
 
 @authed.post("/picks/run")
-def run_picks(c: Core = Depends(core)) -> dict:
+async def run_picks(c: Core = Depends(core)) -> dict:
+    # async obligatoire : la sélection démarre une tâche de fond sur la boucle d'événements
+    # (une route synchrone s'exécute dans un thread sans boucle → erreur 500).
     started = c.jobs.start_picks("manual")
     return {"started": started, "status": c.screener.status}
 
