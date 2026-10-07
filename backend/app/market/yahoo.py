@@ -178,6 +178,7 @@ class YahooProvider(Provider):
                 target_mean=_num(info.get("targetMeanPrice")),
                 analyst_count=_num(info.get("numberOfAnalystOpinions")),
                 analyst_rating=info.get("recommendationKey") or "",
+                short_pct_float=_pct(info.get("shortPercentOfFloat")),
             )
 
         try:

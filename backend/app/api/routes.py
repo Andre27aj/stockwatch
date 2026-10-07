@@ -551,6 +551,7 @@ def get_picks(c: Core = Depends(core)) -> dict:
         q = c.market.quotes.get(p["symbol"])
         p["current"] = q.price if q else None
         p["theme_label"] = THEMES.get(p["theme"], p["theme"])
+        p["theme_labels"] = [THEMES.get(t, t) for t in (p.get("themes") or [])] if isinstance(p.get("themes"), list) else []
     return {"day": picks[0]["day"] if picks else None, "picks": picks, "status": c.screener.status,
             "scoreboard": c.screener.scoreboard()}
 

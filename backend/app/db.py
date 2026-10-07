@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 """
 
-JSON_COLUMNS = {"settings", "params", "channels", "state", "payload", "delivered_channels", "keys", "quant", "reports", "outcomes"}
+JSON_COLUMNS = {"settings", "params", "channels", "state", "payload", "delivered_channels", "keys", "quant", "reports", "outcomes", "estimates", "themes"}
 
 USER_ID = 1  # V1 mono-utilisateur
 
@@ -128,6 +128,10 @@ class Database:
             self.conn.execute("ALTER TABLE positions ADD COLUMN isin TEXT NOT NULL DEFAULT ''")
         if "ls_id" not in cols:
             self.conn.execute("ALTER TABLE positions ADD COLUMN ls_id INTEGER")
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(watch_picks)").fetchall()}
+        for col in ("estimates", "themes"):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE watch_picks ADD COLUMN {col} TEXT NOT NULL DEFAULT '{{}}'")
 
     def _bootstrap(self) -> None:
         if not self.one("SELECT id FROM users WHERE id = ?", (USER_ID,)):

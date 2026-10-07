@@ -45,6 +45,7 @@ class Quote(BaseModel):
     target_mean: float | None = None
     analyst_count: float | None = None
     analyst_rating: str = ""
+    short_pct_float: float | None = None  # part du flottant vendue à découvert, en %
 
 
 class Tick(BaseModel):

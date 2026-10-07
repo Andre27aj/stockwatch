@@ -308,6 +308,13 @@ export interface WatchPick {
   current: number | null
   theme: string
   theme_label: string
+  theme_labels: string[]
+  estimates: {
+    analyst_upside?: number
+    analyst_count?: number | null
+    m1?: { low: number; high: number }
+    m3?: { low: number; high: number }
+  }
   reason: string
   source: string
   model: string | null

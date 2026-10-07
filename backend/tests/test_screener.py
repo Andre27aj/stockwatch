@@ -17,26 +17,43 @@ def series(n=400, drift=0.001, vol=0.01, seed=1, last_volume_mult=1.0):
     return closes, vols
 
 
-def test_strong_uptrend_scores_momentum_or_breakout():
-    c, v = series(drift=0.003, vol=0.005)
-    s = sc.score_candidate(c, v)
-    assert s and s["theme"] in ("momentum", "breakout") and 0 < s["score"] <= 1
-
-
-def test_volume_spike_detected():
-    c, v = series(drift=0.0, vol=0.01, last_volume_mult=6)
-    s = sc.score_candidate(c, v)
-    assert s and "volume" in s["themes"]
+def test_already_soared_is_excluded():
+    c, v = series(drift=0.006, vol=0.005)  # +45 % en 3 mois : déjà parti
+    assert sc.technicals(c, v) is None
 
 
 def test_short_history_ignored():
     c, v = series(n=100)
-    assert sc.score_candidate(c, v) is None
+    assert sc.technicals(c, v) is None
+
+
+def test_undervalued_growth_scores_decote_with_estimates():
+    c, v = series(drift=0.0, vol=0.01)
+    t = sc.technicals(c, v)
+    price = t["indicators"]["price"]
+    f = {"target_mean": price * 1.5, "analyst_count": 12, "revenue_growth": 25.0}
+    s = sc.score_candidate(t, f)
+    assert s and "decote" in s["themes"] and s["upside"] == pytest.approx(50)
+    e = sc.estimates(s, f)
+    assert e["analyst_upside"] == pytest.approx(50) and e["m3"]["low"] < 0 < e["m3"]["high"]
+    assert e["m3"]["high"] > e["m1"]["high"]  # la fourchette s'élargit avec l'horizon
+
+
+def test_volume_without_move_is_accumulation():
+    c, v = series(drift=0.0, vol=0.004, last_volume_mult=5)
+    s = sc.score_candidate(sc.technicals(c, v), {})
+    assert s and "accumulation" in s["themes"]
+
+
+def test_heavy_short_interest_is_squeeze():
+    c, v = series(drift=0.0, vol=0.01)
+    s = sc.score_candidate(sc.technicals(c, v), {"short_pct_float": 32.0})
+    assert s and "squeeze" in s["themes"]
 
 
 def test_shortlist_keeps_variety():
-    scored = {f"M{i}": {"theme": "momentum", "score": 0.9 - i / 100} for i in range(6)}
-    scored |= {"O1": {"theme": "oversold", "score": 0.5}, "V1": {"theme": "volume", "score": 0.4}}
+    scored = {f"M{i}": {"theme": "decote", "score": 0.9 - i / 100} for i in range(6)}
+    scored |= {"O1": {"theme": "rebond", "score": 0.5}, "V1": {"theme": "accumulation", "score": 0.4}}
     out = sc.shortlist(scored, 5)
     assert sum(s.startswith("M") for s in out) == sc.MAX_PER_THEME
     assert "O1" in out and "V1" in out

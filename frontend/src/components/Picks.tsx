@@ -5,6 +5,7 @@ import { api } from '../lib/api'
 import * as f from '../lib/format'
 import { useWatchlist } from '../lib/hooks'
 import { useLive } from '../lib/live'
+import type { WatchPick } from '../lib/types'
 import { Button, Card, EmptyState, ICON, SectionTitle, Skeleton, TickerLogo, cx } from './ui'
 
 const HORIZON_LABEL: Record<string, string> = { '1': '1 jour', '5': '1 semaine', '21': '1 mois' }
@@ -79,9 +80,14 @@ export function PicksCard() {
                       {p.symbol}
                     </Link>
                     <span className="truncate text-label font-normal text-ink-muted">{p.name}</span>
-                    <span className="rounded-sm bg-bg-200 px-1.5 py-0.5 text-label text-ink-muted">{p.theme_label}</span>
+                    {(p.theme_labels?.length ? p.theme_labels : [p.theme_label]).map((t) => (
+                      <span key={t} className="rounded-sm bg-bg-200 px-1.5 py-0.5 text-label text-ink-muted">
+                        {t}
+                      </span>
+                    ))}
                   </div>
                   <p className="mt-1 text-body text-ink-muted">{p.reason}</p>
+                  <Estimates e={p.estimates} />
                   <p className="mt-1 num-xs text-ink-faint">
                     {f.price(p.price, p.currency)} à la sélection
                     {since != null && (
@@ -117,7 +123,9 @@ export function PicksCard() {
 
       <Scoreboard board={data?.scoreboard ?? {}} />
       <p className="mt-3 text-label font-normal text-ink-faint">
-        Titres à surveiller, pas des recommandations d'achat : présélection par des règles chiffrées, choix et explications par une IA locale qui peut se tromper.
+        Titres au potentiel pas encore réalisé (ceux qui ont déjà pris plus de 30 % en 3 mois sont écartés). Potentiel estimé : objectif moyen des analystes et
+        fourchette où le cours a 68 % de chances de se trouver dans 3 mois selon sa volatilité. Ce sont des pistes à surveiller, pas des recommandations : rien ne garantit
+        qu'un titre « pète », et le risque à la baisse est réel.
       </p>
     </Card>
   )
@@ -144,5 +152,27 @@ function Scoreboard({ board }: { board: Record<string, { n: number; avg: number;
         <p className="text-label font-normal text-ink-faint">Le bilan apparaîtra après quelques jours : chaque sélection est comparée à l'indice (S&P 500 ou Euro Stoxx 50).</p>
       )}
     </div>
+  )
+}
+
+function Estimates({ e }: { e: WatchPick['estimates'] | undefined }) {
+  if (!e || (!e.analyst_upside && !e.m3)) return null
+  const pct = (v: number) => <span className={cx(v > 0 ? 'text-up' : 'text-down')}>{f.signedPct(v, 0)}</span>
+  return (
+    <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 num-xs text-ink-muted">
+      <span className="font-sans text-label text-ink-faint">Potentiel estimé</span>
+      {e.analyst_upside != null && (
+        <span>
+          analystes {pct(e.analyst_upside)}
+          {e.analyst_count ? <span className="text-ink-faint"> ({f.num(e.analyst_count, 0)} avis)</span> : null}
+        </span>
+      )}
+      {e.m3 && (
+        <span>
+          3 mois {pct(e.m3.low)} / {pct(e.m3.high)}
+          <span className="text-ink-faint"> (68 %)</span>
+        </span>
+      )}
+    </p>
   )
 }
