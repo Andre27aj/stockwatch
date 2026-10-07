@@ -11,3 +11,4 @@ deploy/data/
 graphify-out/
 *.zip
 *.pem
+backend/app/VERSION

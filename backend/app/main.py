@@ -1,4 +1,6 @@
 import logging
+import time
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -38,9 +40,15 @@ app.include_router(routes.router)
 app.include_router(ws.router)
 
 
+VERSION_FILE = Path(__file__).with_name("VERSION")
+STARTED_AT = time.time()
+
+
 @app.get("/healthz")
 def healthz() -> dict:
-    return {"ok": True}
+    # version = identifiant du paquet déployé ; started_at = démarrage du processus (vérifie un redémarrage).
+    version = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "dev"
+    return {"ok": True, "version": version, "started_at": STARTED_AT}
 
 
 # Front compilé servi par le backend (optionnel : sinon, Cloudflare Pages).

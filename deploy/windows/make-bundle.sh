@@ -10,6 +10,8 @@ mkdir -p "$OUT/backend" "$OUT/frontend" "$OUT/initial-data"
 cp -R "$ROOT/frontend/dist" "$OUT/frontend/dist"
 cp -R "$ROOT/backend/app" "$ROOT/backend/pyproject.toml" "$ROOT/backend/uv.lock" "$ROOT/backend/.python-version" "$OUT/backend/" 2>/dev/null || true
 find "$OUT/backend" -name __pycache__ -prune -exec rm -rf {} +
+# Identifiant de version, visible sur /healthz : permet de vérifier que le PC exécute bien ce paquet.
+echo "$(date +%Y%m%d-%H%M)-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local)" > "$OUT/backend/app/VERSION"
 cp "$ROOT"/deploy/windows/{install.ps1,run.cmd,INSTALLER.cmd,update-stockwatch.ps1} "$OUT/"
 if [ -f "$ROOT/backend/data/stockwatch.db" ]; then
   sqlite3 "$ROOT/backend/data/stockwatch.db" ".backup '$OUT/initial-data/stockwatch.db'"
